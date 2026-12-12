@@ -48,6 +48,13 @@ run_case "core.hooksPath through git config" 2 "git config core.hooksPath /tmp/n
 run_case "HUSKY=1 is not a skip" 0 "HUSKY=1 git push origin feat/x"
 run_case "HUSKY=0 without git" 0 "HUSKY=0 pnpm install"
 run_case "plain push" 0 "git push origin feat/x"
+run_case "reading core.hooksPath is not an override" 0 "git config --get core.hooksPath"
+run_case "listing the config is not an override" 0 "git config --list"
+run_case "a commit message that mentions HUSKY=0" 0 "git commit -m 'document that HUSKY=0 skips the hook'"
+run_case "a double-quoted message that mentions core.hooksPath" 0 'git commit -m "explain git config core.hooksPath"'
+run_case "a grep for HUSKY=0 in the log" 0 "git log --grep='HUSKY=0'"
+run_case "setting core.hooksPath after a quoted read" 2 "git config --get core.hooksPath && git config core.hooksPath /tmp/x"
+run_case "HUSKY=0 outside the quotes still blocks" 2 "HUSKY=0 git commit -m 'x'"
 
 echo "Privilege escalation guard tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

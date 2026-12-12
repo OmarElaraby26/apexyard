@@ -78,7 +78,7 @@ c='rm .claude/hooks/x.sh'; c=${c//__FIXTURE__/$TMP}; check 2 "2 case 3 $agent: $
 # #529: CI guard state that only the guard hooks write: the approval records and log, the push state, the usage
 # cache and the manual usage file. The guard config .claude/ci-budget.json is not state here: block-ci-policy-edits.sh
 # lets it change only with a single-use budget-change record.
-for ci_state in session/ci-approvals/1.rec session/ci-approvals/ session/ci-approvals.log session/ci-push-state.json session/ci-budget-cache.json session/ci-usage.txt; do
+for ci_state in session/ci-approvals/1.rec session/ci-approvals/ session/ci-approvals.log session/ci-push-state.json session/ci-budget-cache.json session/ci-usage.txt session/ci-usage-runs/x/123; do
   for tool in Edit Write MultiEdit; do check 2 "$agent $tool CI state $ci_state" run_edit "$tool" "$TMP/live/.claude/$ci_state"; done
   check 2 "$agent redirect into CI state $ci_state" run_bash "echo 1 > .claude/$ci_state"
   check 2 "$agent append to CI state $ci_state" run_bash "echo 1 >> .claude/$ci_state"

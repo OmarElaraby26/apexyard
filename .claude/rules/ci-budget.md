@@ -25,4 +25,12 @@ Rules for agents:
 - Push once per meaningful step. Never push throwaway branches or re-run CI without an operator approval.
 - Never write an approval record. The operator grants one through `/approve-ci-run`. No environment variable or inline assignment is an exception.
 
+The config decides whether the guards apply:
+
+- No `.claude/ci-budget.json` means no guard: every hook is a no-op, so an adopter without the file is never blocked. Deleting the file in a fork where git does not track it turns the guards off.
+- In a fork where git tracks the file, a missing file counts as broken and the hooks block until it is restored. A file that exists but is not a JSON object fails closed too.
+- Editing the config needs a single-use `budget-change` record for exactly the changed keys. A Bash write to it is blocked.
+
+The usage read has a hard time limit (`usage_deadline_seconds`, 20 by default), far below the dispatcher's 75 seconds. Completed runs are cached for good, one file per run, so only new and running runs are fetched. A read that the limit cuts off counts as unknown usage: routine actions continue with a warning, and the next call continues the read. Only runner labels listed in `runner_weights` count, which here is GitHub-hosted `ubuntu-latest`. Self-hosted jobs (Avrea) are not billed by GitHub and are not counted.
+
 These hooks read the text of Claude Code Bash commands. Terminal pushes, the web UI and MCP tools are not covered (AgDR-0104). The provider limit is the final stop.

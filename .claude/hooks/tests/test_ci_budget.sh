@@ -14,7 +14,7 @@ L="$SB/.claude/hooks"
 START=$(date -u +%Y-%m-01T00:00:00Z)
 
 # Two runs. Each has a 61 s job (2 billed minutes), a 30 s job (1) and a self-hosted job (not counted): 3 minutes a run.
-route "actions/runs?created=" runs.txt $'101\n102\n'
+route "actions/runs?created=" runs.txt $'101 completed\n102 completed\n'
 route "actions/runs/101/jobs" jobs.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
 route "actions/runs/102/jobs" jobs2.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
 
@@ -100,5 +100,34 @@ set_usage 1800
 ERR=$(CI_BUDGET_OVERRIDE=1 APEXYARD_CI_OVERRIDE=1 "$L/block-ci-budget.sh" <<<"$(bash_json "$push")" 2>&1 >/dev/null); RC=$?
 expect "no environment variable lifts the block" 2
 run block-ci-budget.sh "$(bash_json "CI_BUDGET_OVERRIDE=1 $push")"; expect "an inline assignment lifts nothing" 2
+
+# ---- a leading cd sets the repository --------------------------------------------------------------
+ELSEWHERE=$(mktemp -d)
+set_usage 1800
+run block-ci-budget.sh "$(bash_json_at "cd $SB/work && git push origin feat/x" "$ELSEWHERE")"; expect "budget: cd <clone> && git push is gated" 2 "90% block line"
+run block-ci-budget.sh "$(bash_json_at "cd $SB/work && gh pr merge 5 --squash" "$ELSEWHERE")"; expect "budget: cd <clone> && gh pr merge is gated" 2 "90% block line"
+run block-ci-budget.sh "$(bash_json_at "git push origin feat/x" "$ELSEWHERE")"; expect "budget: a push from outside any clone is not gated (no repository)" 0
+rm -rf "$ELSEWHERE"
+
+# ---- the read is bounded: a slow source yields unknown usage, never a hang -------------------------------
+rm -f "$cache"; rm -rf "$SB/.claude/session/ci-usage-runs"
+cfg '.usage_deadline_seconds = 2'
+: >"$SB/gh/routes"
+route "actions/runs?created=" runsmany $'1 completed\n2 completed\n3 completed\n4 completed\n'
+cat >"$SB/bin/gh" <<EOS
+#!/bin/bash
+echo "\$*" >>"$SB/gh/calls.log"
+case "\$*" in
+  *"actions/runs?created="*) cat "$SB/gh/runsmany"; exit 0 ;;
+  *"/jobs?"*) sleep 30; exit 0 ;;
+esac
+exit 1
+EOS
+chmod +x "$SB/bin/gh"
+s0=$(date +%s)
+run block-ci-budget.sh "$(bash_json "git push origin feat/x")"
+took=$(( $(date +%s) - s0 ))
+expect "a slow usage source lets the routine push through with a warning" 0 "unknown"
+[ "$took" -le 8 ]; RC=$?; ERR="took ${took}s"; expect "the slow source is cut off by the deadline (took ${took}s, limit 8s)" 0
 
 finish

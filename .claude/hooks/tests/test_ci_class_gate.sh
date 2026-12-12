@@ -128,10 +128,8 @@ run block-merge-on-class-gate.sh "$(merge_json)"; expect "P3 matches a rename in
 # the head policy may only tighten
 rm -rf "$SB/.claude/session/ci-approvals"
 jq 'del(.jobs["boot-smoke"]) | .classes.full.jobs -= ["boot-smoke"]' "$POLICY" >"$SB/head-removed.json"
-default_scn; HEAD_POLICY_FILE="$SB/head-removed.json"; scenario
-route "contents/.github/ci-policy.json?ref=$SHA1" hpol "$(cat "$SB/head-removed.json")"
-# the route above comes after the default one, so rebuild with head first
-: >"$SB/gh/routes"; scenario; { printf 'contents/.github/ci-policy.json?ref=%s\thpol3\n' "$SHA1"; cat "$SB/gh/routes"; } >"$SB/gh/routes.new"; cp "$SB/head-removed.json" "$SB/gh/hpol3"; mv "$SB/gh/routes.new" "$SB/gh/routes"
+# In a real removal the head's workflow no longer has the job, so the check runs do not report it at all.
+default_scn; JOBS=$(jobs_full success success | grep -v '^Built server boot smoke'); scenario; { printf 'contents/.github/ci-policy.json?ref=%s\thpol3\n' "$SHA1"; cat "$SB/gh/routes"; } >"$SB/gh/routes.new"; cp "$SB/head-removed.json" "$SB/gh/hpol3"; mv "$SB/gh/routes.new" "$SB/gh/routes"
 run block-merge-on-class-gate.sh "$(merge_json)"; expect "P3 blocks a PR whose policy drops a required job" 2 "no longer requires"
 grant policy-job-change "$REPO" "#$PR@$SHA1"
 run block-merge-on-class-gate.sh "$(merge_json)"; expect "P3 allows the removal with a record bound to the head" 0
@@ -175,15 +173,27 @@ run require-green-fast-tier.sh "$(agent_json)"; expect "R1 refuses green on an o
 default_scn; FILES="F${TAB}docs/a.md"; JOBS=$(printf 'Classify changes\tsuccess\nCI policy test\tsuccess\nCI summary\tsuccess\nLint\tsuccess\n'); scenario; rm_markers; mk_marker $PR
 run require-green-fast-tier.sh "$(agent_json)"; expect "R1 needs only lint and the policy test for a docs-only PR" 0
 default_scn; scenario; rm_markers
-run require-green-fast-tier.sh "$(agent_json)"; expect "R1 refuses a spawn with no marker" 2 "found 0"
+run require-green-fast-tier.sh "$(agent_json)"; expect "R1 refuses a spawn for a managed repository with no marker" 2 "matched 0"
 mk_marker 7; mk_marker 8
-run require-green-fast-tier.sh "$(agent_json)"; expect "R1 refuses a spawn with two markers" 2 "found 2"
+default_scn; JOBS=$(fast_only success); scenario
+run require-green-fast-tier.sh "$(agent_json)"; expect "R1 picks the marker that the prompt names when the session holds two" 0
+run require-green-fast-tier.sh "$(agent_json code-reviewer "Review $REPO#9")"; expect "R1 refuses two markers when the prompt names neither" 2 "matched 0"
+run require-green-fast-tier.sh "$(agent_json code-reviewer "Review $REPO#7 and $REPO#8")"; expect "R1 refuses a prompt that names two markers" 2 "matched 2"
 rm_markers; mk_marker 8
-run require-green-fast-tier.sh "$(agent_json)"; expect "R1 refuses a prompt that disagrees with the marker" 2 "exactly one reference"
+run require-green-fast-tier.sh "$(agent_json)"; expect "R1 refuses a prompt that disagrees with the marker" 2 "matched 0"
 rm_markers; mk_marker $PR
 run require-green-fast-tier.sh "$(agent_json code-reviewer "Review the PR please")"; expect "R1 refuses a prompt with no reference" 2
 rm_markers; mk_marker $PR
-run require-green-fast-tier.sh "$(agent_json code-reviewer "Compare $REPO#$PR with $REPO#9")"; expect "R1 refuses a prompt with two distinct references" 2
+default_scn; JOBS=$(fast_only success); scenario
+run require-green-fast-tier.sh "$(agent_json code-reviewer "Compare $REPO#$PR with the ticket $REPO#9")"; expect "R1 ignores a reference that matches no marker (a ticket)" 0
+rm_markers
+for u in me2resh/apexyard other/repo OmarElaraby26/apexyard; do
+  mkdir -p "$SB/.claude/session/active-reviewers/$SID"
+  : >"$SB/.claude/session/active-reviewers/$SID/$(printf '%s' "$u" | sed 's#/#__#')__1-rex"; : >"$SB/.claude/session/active-reviewers/$SID/$(printf '%s' "$u" | sed 's#/#__#')__2-rex"
+  run require-green-fast-tier.sh "$(agent_json code-reviewer "Review $u#1")"; expect "R1 never blocks an unmanaged repository ($u) with two markers" 0
+  run require-green-fast-tier.sh "$(agent_json code-reviewer "Review $u#3 with no marker")"; expect "R1 never blocks an unmanaged repository ($u) with no marker" 0
+done
+rm_markers; mk_marker $PR
 rm_markers; mk_marker $PR
 : >"$SB/gh/calls.log"
 run require-green-fast-tier.sh "$(agent_json general-purpose "anything")"; expect "R1 ignores a non-review agent" 0
@@ -233,17 +243,40 @@ run limit-pr-pushes.sh "$(push_json)"; expect "E3 blocks when the fast tier is g
 grant push-extra-round "$REPO" "#$PR"
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 allows a push with a push-extra-round record" 0
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 spends the extra-round record once" 2
-# a failed push gives the round back
+# a failed push gives the round back: the post hook reads the exit status, never the command's output
 verdict $A; rm -f "$SB/.claude/session/ci-push-state.json"
-post_json() { jq -n --arg c "git push origin feat/x" --arg d "$SB/work" --arg e "$1" '{tool_name:"Bash", tool_input:{command:$c}, cwd:$d, tool_response:{stdout:"", stderr:$e}}'; }
+post_json() { # <exit code or "none"> <stderr text>
+  jq -n --arg c "git push origin feat/x" --arg d "$SB/work" --arg x "$1" --arg e "$2" \
+    '{tool_name:"Bash", tool_input:{command:$c}, cwd:$d, tool_response:({stdout:"", stderr:$e} + (if $x == "none" then {} else {exit_code: ($x | tonumber)} end))}'
+}
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes the round on the first push" 0
-run limit-pr-pushes-post.sh "$(post_json "error: failed to push some refs to 'origin'")"; expect "the post hook runs" 0
-run limit-pr-pushes.sh "$(push_json)"; expect "E3 gives the round back when the push failed" 0
-run limit-pr-pushes-post.sh "$(post_json "To github.com:x/y.git
-   abc..def  feat/x -> feat/x")"
+run limit-pr-pushes-post.sh "$(post_json 0 "error: fatal: this text came from the command, not from git")"; expect "the post hook runs" 0
+run limit-pr-pushes.sh "$(push_json)"; expect "E3: error text in the output of a push that worked does not refund the round" 2
+verdict $B
+run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes a new round" 0
+run limit-pr-pushes-post.sh "$(post_json none "error: failed to push some refs")"; expect "the post hook runs without an exit status" 0
+run limit-pr-pushes.sh "$(push_json)"; expect "E3: no exit status in the payload means no refund" 2
+verdict $A; rm -f "$SB/.claude/session/ci-push-state.json"
+run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes the round again" 0
+run limit-pr-pushes-post.sh "$(post_json 1 "")"; expect "the post hook runs on a failed push" 0
+run limit-pr-pushes.sh "$(push_json)"; expect "E3 gives the round back when the exit status is not zero" 0
+run limit-pr-pushes-post.sh "$(post_json 0 "")"
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 keeps the round spent when the push succeeded" 2
 run limit-pr-pushes.sh "$(bash_json "git push origin other-branch")"; expect "E3 ignores a branch that has no open PR" 0
 cfg '.enforce.one_push_per_round = false'
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 is off when enforce.one_push_per_round is false" 0
+
+# ---- a leading cd sets the repository (P3 and E3) ---------------------------------------------------
+ELSEWHERE=$(mktemp -d)
+default_scn; JOBS=$(jobs_full success skipped); scenario
+run block-merge-on-class-gate.sh "$(bash_json_at "cd $SB/work && gh pr merge $PR --squash" "$ELSEWHERE")"; expect "P3: cd <clone> && gh pr merge (no --repo) is judged" 2 "Migration smoke test: skipped"
+run block-merge-on-class-gate.sh "$(bash_json_at "gh pr merge $PR --squash" "$ELSEWHERE")"; expect "P3: a merge with no repository to resolve is left to the other merge gates" 0
+rm -rf "$SB/.claude/session/ci-approvals" "$SB/.claude/session/ci-push-state.json"
+cfg '.enforce.one_push_per_round = true'
+e3_scn "$(fast_only success)"
+verdict $B
+run limit-pr-pushes.sh "$(bash_json_at "cd $SB/work && git push origin feat/x" "$ELSEWHERE")"; expect "E3: cd <clone> && git push is the first push after a verdict" 0
+run limit-pr-pushes.sh "$(bash_json_at "cd $SB/work && git push origin feat/x" "$ELSEWHERE")"; expect "E3: cd <clone> && git push is gated on the second push" 2
+rm -rf "$ELSEWHERE"
 
 finish

@@ -161,4 +161,15 @@ run block-unreviewed-ready.sh "$(bash_json "gh pr ready 4 --repo other/repo")"; 
 # ---- the skill is human-only ---------------------------------------------------------------
 grep -q '^disable-model-invocation: true' "$SRC_ROOT/.claude/skills/approve-ci-run/SKILL.md"; RC=$?; ERR=""; expect "/approve-ci-run sets disable-model-invocation" 0
 
+# ---- a leading cd sets the repository, as the merge gates read it ---------------------------------
+rm -rf "$SB/.claude/session/ci-approvals"
+ELSEWHERE=$(mktemp -d)
+run require-ci-approval.sh "$(bash_json_at "cd $SB/work && gh run rerun 9" "$ELSEWHERE")"; expect "E4: cd <clone> && gh run rerun (no --repo) is gated" 2 "needs an operator approval"
+run require-ci-approval.sh "$(bash_json_at "cd $SB/work && git push origin HEAD:refs/heads/ci/probe" "$ELSEWHERE")"; expect "E4: cd <clone> && git push to a throwaway branch is gated" 2 "push-throwaway"
+run require-ci-approval.sh "$(bash_json_at "cd '$SB/work' && gh workflow run ci.yml" "$ELSEWHERE")"; expect "E4: a quoted cd target is followed" 2
+run require-ci-approval.sh "$(bash_json_at "gh run rerun 9" "$ELSEWHERE")"; expect "E4: without the cd the repository is unknown and the rerun is gated too" 2
+run require-ci-approval.sh "$(bash_json_at "cd $ELSEWHERE && gh run rerun 9" "$SB/work")"; expect "E4: a cd away from the clone leaves the repository (not a git repo, so unknown and gated)" 2
+run require-draft-pr.sh "$(bash_json_at "cd $SB/work && gh pr create --title x --body b" "$ELSEWHERE")"; expect "E1: cd <clone> && gh pr create is gated" 2 "open PRs as drafts"
+rm -rf "$ELSEWHERE"
+
 finish

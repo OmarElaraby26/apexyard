@@ -13,8 +13,11 @@
 
 set -o pipefail
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
-# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
-[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call). A config that git
+# tracks but the working tree lacks counts as broken, not absent: deleting it must not turn the guards off.
+[ -e "$HOOK_DIR/../ci-budget.json" ] \
+  || git -C "$HOOK_DIR/../.." ls-files --error-unmatch .claude/ci-budget.json >/dev/null 2>&1 \
+  || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
@@ -39,7 +42,6 @@ while IFS='|' read -r kind repo arg; do
     rerun) need+=("rerun|$repo|$arg") ;;
     dispatch) need+=("dispatch|$repo|$arg") ;;
     push)
-      [ "$repo" != "?" ] || continue
       hit=0
       while IFS= read -r g; do
         [ -n "$g" ] || continue

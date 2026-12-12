@@ -178,6 +178,17 @@ ci_class_gate_merge() {
     if [ -n "$(printf '%s' "$removed" | tr -d '[:space:]')" ]; then
       need_policy_rec=1
       problems="$problems"$'\n'"- the PR's policy no longer requires: $(printf '%s' "$removed" | tr '\n' ' ')"
+      # With a record bound to this head, the removed jobs are excused: the head's workflow no longer has
+      # them, so the check runs cannot report them. Without the record the merge is blocked below.
+      if ci_approval_find policy-job-change "$repo" "#$pr@$head" >/dev/null; then
+        local removed_names kept="" n
+        removed_names=$(printf '%s\n' "$removed" | ci_job_names "$bpol")
+        while IFS= read -r n; do
+          [ -n "$n" ] || continue
+          case $'\n'"$removed_names"$'\n' in *$'\n'"$n"$'\n'*) ;; *) kept="$kept$n"$'\n' ;; esac
+        done <<<"$names"
+        names=$kept
+      fi
     fi
   else
     names=$(printf '%s\n' "$needed" | ci_job_names "$bpol")

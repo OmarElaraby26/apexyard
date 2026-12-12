@@ -14,10 +14,21 @@
 #    workflow-change record never unlocks the config.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
-# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
-[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call). A config that git
+# tracks but the working tree lacks counts as broken, not absent: deleting it must not turn the guards off.
+[ -e "$HOOK_DIR/../ci-budget.json" ] \
+  || git -C "$HOOK_DIR/../.." ls-files --error-unmatch .claude/ci-budget.json >/dev/null 2>&1 \
+  || exit 0
 INPUT=$(cat)
-command -v jq >/dev/null 2>&1 || exit 0
+# Without jq the payload cannot be parsed. Fail closed on a payload that names a protected file, by a
+# text match, and let everything else through (block-protected-target-writes.sh does the same).
+if ! command -v jq >/dev/null 2>&1; then
+  if printf '%s' "$INPUT" | grep -qE 'ci-budget\.json|\.github/(workflows|actions|ci-policy|scripts)'; then
+    echo "BLOCKED: jq is missing, so this edit of a protected CI file or the CI guard config cannot be judged. Restore jq and retry." >&2
+    exit 2
+  fi
+  exit 0
+fi
 # shellcheck source=/dev/null
 . "$HOOK_DIR/_lib-ci-class-gate.sh" || exit 2
 # shellcheck source=/dev/null
@@ -123,7 +134,6 @@ case "$TOOL" in
     CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty')
     [ -n "$CMD" ] || exit 0
     case "$CMD" in *.github*|*ci-budget*) ;; *) exit 0 ;; esac
-    [ -e "$(ci_config_path)" ] || exit 0
     if [ ! -r "$HOOK_DIR/_lib-detect-bash-write.sh" ]; then
       case "$CMD" in *ci-budget.json*) ci_block p2 "the write detector is missing and the command names the CI guard config." "" ;; esac
       exit 0

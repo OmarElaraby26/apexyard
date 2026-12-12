@@ -14,8 +14,11 @@
 # The only cost of a bypass (another agent type, a hand review) is one review.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
-# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
-[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call). A config that git
+# tracks but the working tree lacks counts as broken, not absent: deleting it must not turn the guards off.
+[ -e "$HOOK_DIR/../ci-budget.json" ] \
+  || git -C "$HOOK_DIR/../.." ls-files --error-unmatch .claude/ci-budget.json >/dev/null 2>&1 \
+  || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 case "$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)" in Agent|Task) ;; *) exit 0 ;; esac
@@ -40,28 +43,47 @@ ci_require_config
 
 OPS=$(ci_ops_root)
 SID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null)
-markers=$(active_reviewer_marker_files "$OPS" "${SID:-${CLAUDE_CODE_SESSION_ID:-}}" | grep -E -- '-rex$' || true)
-count=$(printf '%s\n' "$markers" | grep -c . || true)
-if [ "$count" -ne 1 ]; then
-  ci_block r1 "a Rex spawn needs exactly one active rex review marker for this session (found $count)." "Start the review with /code-review so it writes the marker and waits for a green fast tier."
-fi
-mfile=$(printf '%s\n' "$markers" | head -n1)
-base=$(basename "$mfile")
-base=${base%-rex}
-pr=${base##*__}
-slug=${base%__*}
-repo=$(printf '%s' "$slug" | sed 's#__#/#')
-if ! [[ "$pr" =~ ^[0-9]+$ ]]; then rm -f "$mfile"; ci_block r1 "the active reviewer marker $base has no PR number." "Rewrite it with /code-review."; fi
-
-if ! ci_repo_managed "$repo"; then exit 0; fi
-
 PROMPT=$(printf '%s' "$INPUT" | jq -r '.tool_input.prompt // empty' 2>/dev/null)
 refs=$(printf '%s\n' "$PROMPT" | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+' | sort -u)
-nrefs=$(printf '%s\n' "$refs" | grep -c . || true)
-if [ "$nrefs" -ne 1 ] || [ "$refs" != "$repo#$pr" ]; then
-  rm -f "$mfile"
-  ci_block r1 "the spawn prompt must carry exactly one reference, $repo#$pr, matching the marker (found: ${refs:-none})." "Qualify the PR in the prompt as owner/repo#N."
+markers=$(active_reviewer_marker_files "$OPS" "${SID:-${CLAUDE_CODE_SESSION_ID:-}}" | grep -E -- '-rex$' || true)
+
+# marker file -> owner/repo#PR
+marker_key() {
+  local b
+  b=$(basename "$1"); b=${b%-rex}
+  printf '%s#%s' "$(printf '%s' "${b%__*}" | sed 's#__#/#')" "${b##*__}"
+}
+
+# Only managed repositories are gated. When neither a marker nor a prompt reference names one, a
+# review of any other repository (this ops fork included) is never blocked.
+managed_any=0
+while IFS= read -r m; do
+  [ -n "$m" ] || continue
+  k=$(marker_key "$m"); ci_repo_managed "${k%#*}" && managed_any=1
+done <<<"$markers"
+while IFS= read -r r; do
+  [ -n "$r" ] || continue
+  ci_repo_managed "${r%#*}" && managed_any=1
+done <<<"$refs"
+[ "$managed_any" = 1 ] || exit 0
+
+# The marker the prompt names. A session may hold several (concurrent or stale reviews): the prompt
+# reference picks one, and any other reference in the prompt (a ticket, say) is ignored.
+mfile=""; nmatch=0
+while IFS= read -r m; do
+  [ -n "$m" ] || continue
+  k=$(marker_key "$m")
+  if printf '%s\n' "$refs" | grep -qxF -- "$k"; then mfile=$m; nmatch=$((nmatch + 1)); fi
+done <<<"$markers"
+if [ "$nmatch" -ne 1 ]; then
+  ci_block r1 "a Rex spawn for a managed repository must name exactly one PR that has an active rex review marker in this session (matched $nmatch; prompt references: ${refs:-none})." \
+    "Start the review with /code-review so it writes the marker, and qualify the PR in the prompt as owner/repo#N."
 fi
+key=$(marker_key "$mfile")
+repo=${key%#*}
+pr=${key##*#}
+[[ "$pr" =~ ^[0-9]+$ ]] || { rm -f "$mfile"; ci_block r1 "the active reviewer marker for $key has no PR number." "Rewrite it with /code-review."; }
+ci_repo_managed "$repo" || exit 0
 
 head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null) || head=""
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { rm -f "$mfile"; ci_block r1 "cannot read the head SHA of $repo#$pr." "Retry once the forge answers."; }

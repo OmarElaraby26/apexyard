@@ -36,13 +36,18 @@ ci_cfg() {
 }
 
 # ci_require_config : the guard config decides whether a hook applies at all.
-#   absent                       -> the hook is a no-op (exit 0): an adopter without the config is not guarded
+#   absent                       -> the hook is a no-op (exit 0): an adopter without the config is not guarded.
+#                                   Exception: git tracks the file and it is missing, so it was deleted: block
 #   present but not a JSON object -> block: a guard with a broken config must not silently stop guarding
 #   valid                        -> return, the hook goes on
 ci_require_config() {
   local f
   f=$(ci_config_path)
-  [ -e "$f" ] || exit 0
+  if [ ! -e "$f" ]; then
+    # Absent is a no-op, unless git tracks the file: a tracked config that is missing was deleted.
+    git -C "$(ci_ops_root)" ls-files --error-unmatch .claude/ci-budget.json >/dev/null 2>&1 || exit 0
+    ci_block config "the CI guard config .claude/ci-budget.json is tracked by git but missing from the working tree." "Restore it (git checkout -- .claude/ci-budget.json). Deleting the config does not turn the guards off."
+  fi
   if [ ! -r "$f" ] || ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
     ci_block config "the CI guard config .claude/ci-budget.json exists but cannot be read as a JSON object." "Fix the file. A guard whose config is broken fails closed. Removing the file turns the guards off."
   fi

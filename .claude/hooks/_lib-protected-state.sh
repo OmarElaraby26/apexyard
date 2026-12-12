@@ -82,7 +82,7 @@ pt_protected_form_nocase() {
     case "$p" in "$root/.claude/settings.json"|"$root/.claude/settings.local.json"|"$root/.claude/hooks"|"$root/.claude/hooks/"*) return 0 ;; esac
     # #529: CI guard state that only the guard hooks write. The config .claude/ci-budget.json is not
     # listed here: block-ci-policy-edits.sh lets it change only with a single-use budget-change record.
-    case "$p" in "$root/.claude/session/ci-approvals"|"$root/.claude/session/ci-approvals/"*|"$root/.claude/session/ci-approvals.log"|"$root/.claude/session/ci-push-state.json"|"$root/.claude/session/ci-budget-cache.json"|"$root/.claude/session/ci-usage.txt") return 0 ;; esac
+    case "$p" in "$root/.claude/session/ci-approvals"|"$root/.claude/session/ci-approvals/"*|"$root/.claude/session/ci-approvals.log"|"$root/.claude/session/ci-push-state.json"|"$root/.claude/session/ci-budget-cache.json"|"$root/.claude/session/ci-usage.txt"|"$root/.claude/session/ci-usage-runs"|"$root/.claude/session/ci-usage-runs/"*) return 0 ;; esac
     if [ "$ancestors" = 1 ]; then case "$root/.claude/hooks/" in "$p/"*) return 0 ;; esac; fi
   done
   if [ "${#PT_ROOTS[@]}" = 0 ]; then

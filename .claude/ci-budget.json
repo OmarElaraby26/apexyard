@@ -9,7 +9,9 @@
   "stale_max_age_seconds": 3600,
   "repos": ["OmarElaraby26/marketplace"],
   "usage_source": "github-actions",
-  "runner_weights": { "ubuntu-latest": 1.0, "avrea-ubuntu-latest-2-vcpu": 1.0 },
+  "usage_deadline_seconds": 20,
+  "usage_parallel": 6,
+  "runner_weights": { "ubuntu-latest": 1.0 },
   "routine": {
     "commands": ["git push", "gh pr create", "gh pr ready", "gh pr reopen", "gh pr merge"]
   },

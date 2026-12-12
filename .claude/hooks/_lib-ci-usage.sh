@@ -29,29 +29,54 @@ ci_period_start() { # print the period start as an ISO UTC timestamp
   esac
 }
 
-# Sum one repository's minutes from the Actions API.
+# Sum one repository's minutes from the Actions API, within a hard time limit.
+# Completed runs are cached permanently, one file per run id, so a later read fetches only runs it has
+# not seen and the runs that were still running. The jobs of the missing runs are fetched in parallel.
+# When the deadline (config usage_deadline_seconds) ends the fetch before every run has a result, the
+# progress stays on disk and the reading is unknown (return 1): routine actions then continue with a
+# warning (design M4), and a later call finishes the job. A cold read of a busy month takes a few calls.
 _ci_usage_github_actions() { # <repo> <period start>
-  local repo="$1" start="$2" weights rounding ids id total=0 jobs
+  local repo="$1" start="$2" weights rounding deadline parallel slug key dir list line id st total missing=0
   weights=$(ci_cfg '.runner_weights | tojson') || return 1
-  rounding=$(ci_cfg '.round_up_per_job')
-  ids=$(gh api --paginate "repos/$repo/actions/runs?created=%3E%3D$start&per_page=100" --jq '.workflow_runs[].id' 2>/dev/null) || return 1
-  while IFS= read -r id; do
+  # ci_cfg cannot return false (jq's // treats it as empty), so ask for it explicitly.
+  rounding=true
+  ci_cfg_has '.round_up_per_job == false' && rounding=false
+  deadline=$(ci_cfg '.usage_deadline_seconds'); deadline=${deadline:-20}
+  parallel=$(ci_cfg '.usage_parallel'); parallel=${parallel:-6}
+  slug=$(printf '%s' "$repo" | tr '/' '_')
+  key=$(printf '%s%s' "$weights" "$rounding" | cksum | cut -d' ' -f1)
+  dir="$(ci_ops_root)/.claude/session/ci-usage-runs/${slug}-${start%%T*}-$key"
+  mkdir -p "$dir" 2>/dev/null || return 1
+  rm -f "$dir"/*.live "$dir"/*.tmp.* 2>/dev/null
+
+  # One time budget for the whole read: the run list and the job fetches share it.
+  local t0=$SECONDS left
+  list=$(timeout -k 1 "$deadline" gh api --paginate "repos/$repo/actions/runs?created=%3E%3D$start&per_page=100" \
+    --jq '.workflow_runs[] | "\(.id) \(.status)"' 2>/dev/null) || return 1
+  [ -n "$list" ] || { printf '0'; return 0; }
+
+  # Runs with no cached result, and runs that are not completed (their minutes can still grow).
+  local todo=""
+  while read -r id st; do
     [ -n "$id" ] || continue
-    jobs=$(gh api --paginate "repos/$repo/actions/runs/$id/jobs?filter=all&per_page=100" \
-      --jq '.jobs[] | select(.started_at != null and .completed_at != null) | [((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)), (.labels | join(","))] | @tsv' 2>/dev/null) || return 1
-    total=$(printf '%s\n' "$jobs" | awk -F'\t' -v w="$weights" -v round="$rounding" -v t="$total" '
-      BEGIN { gsub(/[{}"]/, "", w); n = split(w, kv, ","); for (i = 1; i <= n; i++) { split(kv[i], p, ":"); gsub(/ /, "", p[1]); gsub(/ /, "", p[2]); wt[p[1]] = p[2] } }
-      NF >= 2 {
-        weight = ""; m = split($2, labels, ",")
-        for (j = 1; j <= m; j++) if (labels[j] in wt) { weight = wt[labels[j]]; break }
-        if (weight == "") next
-        sec = $1 + 0; if (sec < 0) sec = 0
-        mins = sec / 60
-        if (round == "true") { mi = int(mins); if (mins > mi) mi = mi + 1; mins = mi }
-        t += mins * weight
-      }
-      END { printf "%.4f", t }')
-  done <<<"$ids"
+    if [ "$st" != completed ] || [ ! -f "$dir/$id" ]; then todo="$todo$id $st"$'\n'; fi
+  done <<<"$list"
+  left=$((deadline - (SECONDS - t0)))
+  [ "$left" -ge 1 ] || left=1
+  if [ -n "$todo" ]; then
+    printf '%s' "$todo" | CI_REPO="$repo" CI_DIR="$dir" CI_WEIGHTS="$weights" CI_ROUND="$rounding" \
+      timeout -k 1 "$left" xargs -P "$parallel" -n 2 bash "$_CI_US_DIR/_ci-usage-run.sh" >/dev/null 2>&1
+  fi
+
+  total=0
+  while read -r id st; do
+    [ -n "$id" ] || continue
+    if [ -f "$dir/$id" ]; then line=$(cat "$dir/$id")
+    elif [ -f "$dir/$id.live" ]; then line=$(cat "$dir/$id.live")
+    else missing=$((missing + 1)); continue; fi
+    total=$(awk -v a="$total" -v b="$line" 'BEGIN { printf "%.4f", a + b }')
+  done <<<"$list"
+  [ "$missing" -eq 0 ] || return 1
   printf '%s' "$total"
 }
 

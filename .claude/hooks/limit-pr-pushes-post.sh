@@ -1,12 +1,15 @@
 #!/bin/bash
 # E3 companion. PostToolUse hook on Bash. #529, AgDR-0106.
 # A failed push must not consume the review round. limit-pr-pushes.sh recorded the consumption
-# before the push ran, with the previous value. When the push output shows a failure, restore it.
+# before the push ran, with the previous value. When the harness reports a non-zero exit status, restore it.
 # It also ends workflow-change records when a PR merges or a branch is deleted.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
-# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
-[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call). A config that git
+# tracks but the working tree lacks counts as broken, not absent: deleting it must not turn the guards off.
+[ -e "$HOOK_DIR/../ci-budget.json" ] \
+  || git -C "$HOOK_DIR/../.." ls-files --error-unmatch .claude/ci-budget.json >/dev/null 2>&1 \
+  || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
@@ -19,11 +22,13 @@ case "$CMD" in *push*|*merge*) ;; *) exit 0 ;; esac
 . "$HOOK_DIR/_lib-ci-cmd.sh" || exit 0
 [ -e "$(ci_config_path)" ] || exit 0
 CWD=$(ci_hook_cwd "$INPUT")
-OUT=$(printf '%s' "$INPUT" | jq -r '[.tool_response.stdout // "", .tool_response.stderr // "", (.tool_response | if type == "string" then . else "" end)] | join("\n")' 2>/dev/null)
+# The exit status the harness reports for the command. Never the command's own output: a command can print
+# "error:" after a push that worked and so get its review round back.
+STATUS=$(printf '%s' "$INPUT" | jq -r '.tool_response | if type == "object" then (.exit_code // .exitCode // .returncode // empty) else empty end' 2>/dev/null)
 STATE="$(ci_ops_root)/.claude/session/ci-push-state.json"
 
 failed=0
-printf '%s' "$OUT" | grep -qE 'error: failed to push|! \[(remote )?rejected\]|fatal:|^error:' && failed=1
+case "$STATUS" in ''|0) ;; *[!0-9]*) ;; *) failed=1 ;; esac
 
 while IFS='|' read -r kind repo arg; do
   ci_repo_managed "$repo" 2>/dev/null || continue

@@ -59,6 +59,9 @@ grant() { ( . "$SB/.claude/hooks/_lib-ci-approval.sh" && ci_approval_write "$1" 
 # bash_json <command> : a PreToolUse payload for a Bash call made from the sandbox repo
 bash_json() { jq -n --arg c "$1" --arg d "$SB/work" '{tool_name:"Bash", tool_input:{command:$c}, cwd:$d}'; }
 
+# bash_json_at <command> <cwd> : a payload whose working directory is elsewhere (a sub-agent shell resets it)
+bash_json_at() { jq -n --arg c "$1" --arg d "$2" '{tool_name:"Bash", tool_input:{command:$c}, cwd:$d}'; }
+
 # run <hook> <json> : sets RC and ERR
 run() {
   ERR=$("$SB/.claude/hooks/$1" <<<"$2" 2>&1 >/dev/null)

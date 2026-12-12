@@ -78,4 +78,34 @@ for c in "git status" "echo hello" "gh pr view 3" "git push origin feat/x"; do
   run block-ci-policy-edits.sh "$(bash_json "$c")"; expect "no config: '$c' is not blocked by P2" 0
 done
 
+# ---- deleting a tracked config does not turn the guards off -------------------------------------------
+# The hooks live in <ops root>/.claude/hooks, so the sandbox itself is the ops root: track the config there.
+printf '%s' "$GOOD" >"$CFG"
+git -C "$SB" init -q -b main . 2>/dev/null
+git -C "$SB" add .claude/ci-budget.json
+git -C "$SB" -c user.email=t@t -c user.name=t commit -q -m config
+rm -f "$CFG"
+for c in "${cases[@]}"; do
+  IFS='|' read -r hook cmd _ <<<"$c"
+  run "$hook" "$(bash_json "$cmd")"; expect "$hook blocks when git tracks the config and it is missing" 2 "tracked by git but missing"
+done
+run block-ci-policy-edits.sh "$(edit_json "$W/.github/workflows/ci.yml")"; expect "P2 blocks a protected edit when the tracked config is missing" 2 "tracked by git but missing"
+run block-ci-policy-edits.sh "$(jq -n --arg f "$CFG" --arg d "$SB" '{tool_name:"Write", tool_input:{file_path:$f, content:"{}"}, cwd:$d}')"; expect "P2 lets the tracked config be restored" 0
+run block-ci-policy-edits.sh "$(bash_json "git -C $SB rm -q --cached .claude/ci-budget.json")"; expect "unrelated git commands are not blocked by P2" 0
+git -C "$SB" rm -q --cached .claude/ci-budget.json
+git -C "$SB" -c user.email=t@t -c user.name=t commit -q -m untrack
+run require-ci-approval.sh "$(bash_json "gh run rerun 9 --repo $REPO")"; expect "an untracked absent config is a no-op again" 0
+
+# ---- P2 without jq ----------------------------------------------------------------------------------
+printf '%s' "$GOOD" >"$CFG"
+NOJQ=$(mktemp -d)
+for b in bash cat grep dirname env git sed tr cut head; do ln -sf "$(command -v $b)" "$NOJQ/$b" 2>/dev/null; done
+ERR=$(PATH="$NOJQ" "$SB/.claude/hooks/block-ci-policy-edits.sh" <<<"$(edit_json "$W/.github/workflows/ci.yml")" 2>&1 >/dev/null); RC=$?
+expect "P2 blocks an edit of a protected file when jq is missing" 2 "jq is missing"
+ERR=$(PATH="$NOJQ" "$SB/.claude/hooks/block-ci-policy-edits.sh" <<<"$(edit_json "$CFG")" 2>&1 >/dev/null); RC=$?
+expect "P2 blocks an edit of the guard config when jq is missing" 2 "jq is missing"
+ERR=$(PATH="$NOJQ" "$SB/.claude/hooks/block-ci-policy-edits.sh" <<<"$(edit_json "$W/README.md")" 2>&1 >/dev/null); RC=$?
+expect "P2 passes an unrelated edit when jq is missing" 0
+rm -rf "$NOJQ"
+
 finish

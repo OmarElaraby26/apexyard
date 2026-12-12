@@ -25,6 +25,8 @@ _LIB_CI_CMD_SOURCED=1
 _CI_CMD_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=/dev/null
 [ -r "$_CI_CMD_DIR/_lib-strip-heredoc.sh" ] && . "$_CI_CMD_DIR/_lib-strip-heredoc.sh"
+# shellcheck source=/dev/null
+[ -r "$_CI_CMD_DIR/_lib-pr-repo.sh" ] && . "$_CI_CMD_DIR/_lib-pr-repo.sh"
 
 # ci_segments <command> : one simple command per line. Quote aware. A quoted newline becomes a space.
 ci_segments() {
@@ -248,8 +250,16 @@ _ci_emit_gh() { # <cwd> <segment text> words...
 
 # ci_events <command> [cwd] : print one event per CI-relevant action in the command.
 ci_events() {
-  local cmd="$1" cwd="${2:-.}" seg first w
+  local cmd="$1" cwd="${2:-.}" seg first w cdt
   local -a words
+  # A leading `cd <dir> &&` sets the directory the command runs in, exactly as the merge gates read it
+  # (pr_cmd_cd_target). Sub-agent shells reset their directory on every call, so this is the usual shape.
+  if declare -F pr_cmd_cd_target >/dev/null 2>&1; then
+    cdt=$(pr_cmd_cd_target "$cmd")
+    if [ -n "$cdt" ]; then
+      case "$cdt" in /*) cwd=$cdt ;; *) cwd="$cwd/$cdt" ;; esac
+    fi
+  fi
   while IFS= read -r seg; do
     [ -n "$seg" ] || continue
     words=()
