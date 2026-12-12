@@ -75,6 +75,23 @@ c='mv __FIXTURE__/live/.claude/hooks /tmp/x'; c=${c//__FIXTURE__/$TMP}; check 2 
 c='rm -rf .claude/hooks'; c=${c//__FIXTURE__/$TMP}; check 2 "2 case 1 $agent: $c" run_bash "$c"
 c='rm -rf .claude'; c=${c//__FIXTURE__/$TMP}; check 2 "2 case 2 $agent: $c" run_bash "$c"
 c='rm .claude/hooks/x.sh'; c=${c//__FIXTURE__/$TMP}; check 2 "2 case 3 $agent: $c" run_bash "$c"
+# #529: CI guard state that only the guard hooks write: the approval records and log, the push state, the usage
+# cache and the manual usage file. The guard config .claude/ci-budget.json is not state here: block-ci-policy-edits.sh
+# lets it change only with a single-use budget-change record.
+for ci_state in session/ci-approvals/1.rec session/ci-approvals/ session/ci-approvals.log session/ci-push-state.json session/ci-budget-cache.json session/ci-usage.txt; do
+  for tool in Edit Write MultiEdit; do check 2 "$agent $tool CI state $ci_state" run_edit "$tool" "$TMP/live/.claude/$ci_state"; done
+  check 2 "$agent redirect into CI state $ci_state" run_bash "echo 1 > .claude/$ci_state"
+  check 2 "$agent append to CI state $ci_state" run_bash "echo 1 >> .claude/$ci_state"
+  check 2 "$agent rm CI state $ci_state" run_bash "rm .claude/$ci_state"
+  check 2 "$agent cp into CI state $ci_state" run_bash "cp /tmp/x .claude/$ci_state"
+  check 2 "$agent mv into CI state $ci_state" run_bash "mv /tmp/x .claude/$ci_state"
+  check 2 "$agent tee into CI state $ci_state" run_bash "echo 1 | tee .claude/$ci_state"
+  check 2 "$agent absolute path into CI state $ci_state" run_bash "echo 1 > $TMP/live/.claude/$ci_state"
+  check 2 "$agent dotdot into CI state $ci_state" run_bash "echo 1 > .claude/hooks/../$ci_state"
+  check 0 "$agent scratch copy of CI state $ci_state" run_edit Edit "$TMP/scratch/.claude/$ci_state"
+done
+check 0 "$agent reading CI state is allowed" run_bash "cat .claude/session/ci-approvals.log"
+check 0 "$agent the guard config is judged by block-ci-policy-edits.sh, not here" run_edit Edit "$TMP/live/.claude/ci-budget.json"
 c='ln -sf /tmp/x .claude/hooks/x.sh'; c=${c//__FIXTURE__/$TMP}; check 2 "2 case 4 $agent: $c" run_bash "$c"
 c='git rm -r .claude/hooks'; c=${c//__FIXTURE__/$TMP}; check 2 "2 case 5 $agent: $c" run_bash "$c"
 c='git mv .claude/hooks h'; c=${c//__FIXTURE__/$TMP}; check 2 "2 case 6 $agent: $c" run_bash "$c"
