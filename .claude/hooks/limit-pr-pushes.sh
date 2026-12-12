@@ -16,6 +16,8 @@
 # gives the round back when the push fails. Config: enforce.one_push_per_round.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
+[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
@@ -28,6 +30,7 @@ case "$CMD" in *push*) ;; *) exit 0 ;; esac
 . "$HOOK_DIR/_lib-ci-cmd.sh" || exit 2
 # shellcheck source=/dev/null
 . "$HOOK_DIR/_lib-review-markers.sh" || exit 2
+ci_require_config
 CWD=$(ci_hook_cwd "$INPUT")
 
 events=()

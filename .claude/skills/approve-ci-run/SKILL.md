@@ -1,6 +1,6 @@
 ---
 name: approve-ci-run
-description: Ask the operator to grant one CI usage exception (re-run, dispatch, throwaway push, push over budget, extra push round, ready without Rex, non-draft PR, workflow change, budget change, policy job change, review or merge while CI is down). Human-only.
+description: Human-only. Ask the operator to grant one CI usage exception (re-run, dispatch, throwaway push, over budget, workflow or budget change, review or merge while CI is down).
 disable-model-invocation: true
 argument-hint: "<action> <owner/repo> <scope>"
 effort: low

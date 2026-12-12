@@ -1,7 +1,13 @@
 #!/bin/bash
 # Tests for the usage reading and the budget guard block-ci-budget.sh (#529).
 set -u
+# Isolate from the live Claude Code session pin and cache.
+# shellcheck source=_test-session-isolation.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/_test-session-isolation.sh"
+# shellcheck source=_lib-ci-guard-test.sh
 . "$(dirname "$0")/_lib-ci-guard-test.sh"
+# RC and ERR carry each case result to expect() in the helper.
+export RC=0 ERR=""
 make_ci_sandbox
 trap drop_ci_sandbox EXIT
 L="$SB/.claude/hooks"
@@ -86,7 +92,7 @@ cfg '.budget_minutes = 0'
 run block-ci-budget.sh "$(bash_json "$push")"; expect "an invalid budget fails closed" 2 "invalid budget"
 cfg '.budget_minutes = 2000'
 mv "$SB/.claude/ci-budget.json" "$SB/cfg.bak"
-run block-ci-budget.sh "$(bash_json "$push")"; expect "a missing config fails closed" 2 "cannot read the CI guard config"
+run block-ci-budget.sh "$(bash_json "$push")"; expect "an absent config is a no-op (test_ci_config_presence.sh covers a malformed one)" 0
 mv "$SB/cfg.bak" "$SB/.claude/ci-budget.json"
 
 # No environment variable is an exception.

@@ -1,7 +1,13 @@
 #!/bin/bash
 # Tests for P2, block-ci-policy-edits.sh (#529).
 set -u
+# Isolate from the live Claude Code session pin and cache.
+# shellcheck source=_test-session-isolation.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/_test-session-isolation.sh"
+# shellcheck source=_lib-ci-guard-test.sh
 . "$(dirname "$0")/_lib-ci-guard-test.sh"
+# RC and ERR carry each case result to expect() in the helper.
+export RC=0 ERR=""
 make_ci_sandbox
 trap drop_ci_sandbox EXIT
 OPSREPO="OmarElaraby26/apexyard"

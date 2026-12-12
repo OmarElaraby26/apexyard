@@ -14,6 +14,8 @@
 # The only cost of a bypass (another agent type, a hand review) is one review.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
+[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 case "$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)" in Agent|Task) ;; *) exit 0 ;; esac
@@ -34,7 +36,7 @@ else
   review_agent_slug_match "$TYPE" && gated=1
 fi
 [ "$gated" = 1 ] || exit 0
-[ -r "$(ci_config_path)" ] || ci_block r1 "cannot read the CI guard config (.claude/ci-budget.json)." "A gate that cannot read its config fails closed."
+ci_require_config
 
 OPS=$(ci_ops_root)
 SID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null)

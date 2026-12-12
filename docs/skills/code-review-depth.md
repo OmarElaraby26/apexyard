@@ -82,3 +82,13 @@ Prepare the scratch clone and fetch the head before the active-reviewer marker s
 The orchestrator waits for green CI with a Monitor, then spawns Rex.
 Rex checks CI once and never waits.
 `block-reviewer-ci-wait.sh` blocks `gh pr checks --watch`, `gh run watch`, and sleeps of 60 seconds or more.
+
+## CI gate for managed repositories (#529)
+
+For a repository that has a CI policy file (`.github/ci-policy.json`) and is listed in `.claude/ci-budget.json`, the wait and the gate are one function.
+Run a Monitor with an until-loop on `ci_fast_tier_state <owner/repo> <pr> <head sha>` from `.claude/hooks/_lib-ci-class-gate.sh`.
+Spawn Rex when its first line is `green` or `noop`.
+A first line of `not-green` or `error` ends the wait: return the PR to the author with the failing job names.
+Hook R1 (`require-green-fast-tier.sh`) refuses a Rex spawn on any other state.
+The spawn prompt must carry one qualified `owner/repo#N` reference that matches the active-reviewer marker.
+While CI is down only the operator can lift the refusal, with `/approve-ci-run review-without-ci`.

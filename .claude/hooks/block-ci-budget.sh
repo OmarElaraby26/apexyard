@@ -10,6 +10,8 @@
 # It covers Claude Code Bash commands only. No environment variable is an exception.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
+[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
@@ -20,7 +22,7 @@ case "$CMD" in *git*|*gh*) ;; *) exit 0 ;; esac
 . "$HOOK_DIR/_lib-ci-usage.sh" || exit 2
 # shellcheck source=/dev/null
 . "$HOOK_DIR/_lib-ci-cmd.sh" || exit 2
-[ -r "$(ci_config_path)" ] || ci_block budget "cannot read the CI guard config (.claude/ci-budget.json)." "A guard that cannot read its config fails closed."
+ci_require_config
 CWD=$(ci_hook_cwd "$INPUT")
 GLOBS=$(ci_cfg '.approval_required.throwaway_branch_globs[]?' 2>/dev/null)
 
@@ -40,7 +42,7 @@ while IFS='|' read -r kind repo arg; do
 done < <(ci_events "$CMD" "$CWD")
 [ "${#events[@]}" -gt 0 ] || exit 0
 
-[ -r "$(ci_config_path)" ] || ci_block budget "cannot read the CI guard config (.claude/ci-budget.json)." "A guard that cannot read its config fails closed."
+ci_require_config
 
 IFS='|' read -r kind repo scope <<<"${events[0]}"
 budget=$(ci_cfg '.budget_minutes'); warn=$(ci_cfg '.warn_pct'); blockpct=$(ci_cfg '.block_pct')
@@ -48,10 +50,11 @@ if ! [[ "$budget" =~ ^[0-9]+$ ]] || ! [[ "$warn" =~ ^[0-9]+$ ]] || ! [[ "$blockp
   ci_block budget "the CI guard config has an invalid budget_minutes, warn_pct or block_pct." "Fix .claude/ci-budget.json (a budget-change approval is needed to edit it)."
 fi
 
-if ! used=$(ci_usage_minutes "$repo"); then
+if ! ci_usage_minutes "$repo" >/dev/null; then
   echo "WARN: CI usage for $repo is unknown (source error, no fresh reading). Routine actions continue. The provider limit is the hard stop." >&2
   exit 0
 fi
+used=$CI_USAGE_VALUE
 pct=$(awk -v u="$used" -v b="$budget" 'BEGIN { printf "%.1f", u * 100 / b }')
 over_block=$(awk -v u="$used" -v b="$budget" -v t="$blockpct" 'BEGIN { print (u * 100 / b >= t) ? 1 : 0 }')
 over_warn=$(awk -v u="$used" -v b="$budget" -v t="$warn" 'BEGIN { print (u * 100 / b >= t) ? 1 : 0 }')

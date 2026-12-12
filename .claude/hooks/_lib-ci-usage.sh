@@ -63,11 +63,13 @@ _ci_usage_manual() {
   head -n1 "$f" | grep -Eo '^[0-9]+(\.[0-9]+)?' || return 1
 }
 
-# ci_usage_minutes <repo> : print the used minutes. Return 1 when unknown (no source answer and no
+# ci_usage_minutes <repo> : print the used minutes and set CI_USAGE_VALUE (call it without a command
+# substitution to keep CI_USAGE_NOTE). Return 1 when unknown (no source answer and no
 # usable cache). Sets CI_USAGE_NOTE to a short text about the reading's age or source problem.
 ci_usage_minutes() {
   local repo="$1" cache now at val ttl stale age src start
-  CI_USAGE_NOTE=""
+  export CI_USAGE_NOTE=""
+  export CI_USAGE_VALUE=""
   cache=$(ci_usage_cache_path)
   now=$(ci_now)
   ttl=$(ci_cfg '.cache_ttl_seconds'); ttl=${ttl:-600}
@@ -76,7 +78,7 @@ ci_usage_minutes() {
   if [ -r "$cache" ]; then
     at=$(jq -r --arg r "$repo" --arg s "$start" 'select(.repo == $r and .period_start == $s) | .at // empty' "$cache" 2>/dev/null)
     val=$(jq -r --arg r "$repo" --arg s "$start" 'select(.repo == $r and .period_start == $s) | .minutes // empty' "$cache" 2>/dev/null)
-    if [ -n "$at" ] && [ -n "$val" ] && [ $((now - at)) -lt "$ttl" ]; then printf '%s' "$val"; return 0; fi
+    if [ -n "$at" ] && [ -n "$val" ] && [ $((now - at)) -lt "$ttl" ]; then export CI_USAGE_VALUE="$val"; printf '%s' "$val"; return 0; fi
   fi
   src=$(ci_cfg '.usage_source')
   case "${src:-github-actions}" in
@@ -88,6 +90,7 @@ ci_usage_minutes() {
     mkdir -p "$(dirname "$cache")" 2>/dev/null
     jq -n --arg r "$repo" --arg s "$start" --argjson at "$now" --argjson m "$val" --arg src "${src:-github-actions}" \
       '{repo:$r, period_start:$s, at:$at, minutes:$m, source:$src}' >"$cache" 2>/dev/null || true
+    export CI_USAGE_VALUE="$val"
     printf '%s' "$val"
     return 0
   fi
@@ -96,7 +99,8 @@ ci_usage_minutes() {
     val=$(jq -r --arg r "$repo" --arg s "$start" 'select(.repo == $r and .period_start == $s) | .minutes // empty' "$cache" 2>/dev/null)
     if [ -n "$at" ] && [ -n "$val" ] && [ $((now - at)) -lt "$stale" ]; then
       age=$((now - at))
-      CI_USAGE_NOTE="the usage source failed, using a reading ${age}s old"
+      export CI_USAGE_NOTE="the usage source failed, using a reading ${age}s old"
+      export CI_USAGE_VALUE="$val"
       printf '%s' "$val"
       return 0
     fi

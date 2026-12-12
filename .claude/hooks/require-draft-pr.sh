@@ -7,6 +7,8 @@
 # create-non-draft record for the branch. Config: enforce.draft_pr.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
+[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
@@ -28,7 +30,7 @@ while IFS='|' read -r kind repo draft; do
 done < <(ci_events "$CMD" "$CWD")
 [ -n "$hit" ] || exit 0
 
-[ -r "$(ci_config_path)" ] || ci_block e1 "cannot read the CI guard config (.claude/ci-budget.json)." "A guard that cannot read its config fails closed."
+ci_require_config
 [ "$(ci_cfg '.enforce.draft_pr')" = true ] || exit 0
 if [ "$hit" != "?" ] && ! ci_repo_managed "$hit"; then exit 0; fi
 

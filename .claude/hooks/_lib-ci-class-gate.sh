@@ -80,10 +80,10 @@ ci_pr_files() {
 ci_class_flags() {
   local policy="$1" path total=0 non_docs=0 manifest=false g
   local -a docs=() man=() notdocs=()
-  while IFS= read -r g; do docs+=("$g"); done < <(printf '%s' "$policy" | jq -r '.classes["docs-only"].globs[]?')
+  while IFS= read -r g; do [ -n "$g" ] && docs+=("$g"); done <<<"$(printf '%s' "$policy" | jq -r '.classes["docs-only"].globs[]?')"
   # not_globs: Markdown files that unit tests read. They match a docs-only glob but are full.
-  while IFS= read -r g; do notdocs+=("$g"); done < <(printf '%s' "$policy" | jq -r '.classes["docs-only"].not_globs[]?')
-  while IFS= read -r g; do man+=("$g"); done < <(printf '%s' "$policy" | jq -r '.classes.manifest.globs[]?')
+  while IFS= read -r g; do [ -n "$g" ] && notdocs+=("$g"); done <<<"$(printf '%s' "$policy" | jq -r '.classes["docs-only"].not_globs[]?')"
+  while IFS= read -r g; do [ -n "$g" ] && man+=("$g"); done <<<"$(printf '%s' "$policy" | jq -r '.classes.manifest.globs[]?')"
   while IFS= read -r path || [ -n "$path" ]; do
     [ -n "$path" ] || continue
     total=$((total + 1))
@@ -141,8 +141,8 @@ ci_pr_meta() { # <repo> <pr> : print headRefOid, baseRefName, isDraft, changedFi
 
 # ci_class_gate_merge <repo> <pr>
 ci_class_gate_merge() {
-  local repo="$1" pr="$2" meta head base draft changed headbranch bpol hpol rc files flags
-  local needed required removed added names rjobs state_line r_sha line name st
+  local repo="$1" pr="$2" meta head base draft changed bpol hpol rc files flags
+  local needed required removed added names rjobs r_sha line name st
   local need_policy_rec=0 need_ci_rec=0 problems=""
   if ! ci_repo_managed "$repo"; then
     printf 'WARN: CI class gate skipped: %s is not a managed repository.\n' "$repo" >&2
@@ -151,7 +151,6 @@ ci_class_gate_merge() {
   meta=$(ci_pr_meta "$repo" "$pr") || { _cg_err "CI class gate cannot read PR $repo#$pr."; return 1; }
   head=$(printf '%s\n' "$meta" | sed -n 1p); base=$(printf '%s\n' "$meta" | sed -n 2p)
   draft=$(printf '%s\n' "$meta" | sed -n 3p); changed=$(printf '%s\n' "$meta" | sed -n 4p)
-  headbranch=$(printf '%s\n' "$meta" | sed -n 5p)
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [ -n "$base" ] && [[ "$changed" =~ ^[0-9]+$ ]] \
     || { _cg_err "CI class gate got an unreadable PR record for $repo#$pr."; return 1; }
   bpol=$(ci_policy_read "$repo" "$base"); rc=$?
@@ -186,7 +185,7 @@ ci_class_gate_merge() {
 
   # Protected files: workflows, policy, classifier, policy tests, local actions.
   local -a prot=()
-  while IFS= read -r line; do prot+=("$line"); done < <(printf '%s' "$bpol" | jq -r '.protected_files[]?')
+  while IFS= read -r line; do [ -n "$line" ] && prot+=("$line"); done <<<"$(printf '%s' "$bpol" | jq -r '.protected_files[]?')"
   if [ "${#prot[@]}" -gt 0 ]; then
     local hits="" f
     while IFS= read -r f; do

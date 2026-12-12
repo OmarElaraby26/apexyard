@@ -14,6 +14,8 @@
 #    workflow-change record never unlocks the config.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
+[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 # shellcheck source=/dev/null
@@ -67,7 +69,7 @@ _check_config_edit() { # <path> <new content or ""> ; exits via ci_block when no
 }
 
 _check_protected_path() { # <abs path>
-  local path="$1" top repo branch rel globs policy g hit=0
+  local path="$1" top repo branch rel globs policy g
   top=$(_toplevel "$path") || return 0
   repo=$(_repo_of "$top") || return 0
   ci_repo_managed "$repo" || return 0
@@ -85,17 +87,9 @@ _check_protected_path() { # <abs path>
     "Editing it needs an operator approval for the branch. $(ci_approval_hint workflow-change "$repo" "$branch")"
 }
 
-[ -r "$(ci_config_path)" ] || {
-  # Without the config no repository is managed and the config edit cannot be judged. Fail closed
-  # only for the config file itself.
-  case "$TOOL" in Edit|Write|MultiEdit)
-    if _is_config "$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')"; then
-      ci_block p2 "cannot read the CI guard config." "Restore .claude/ci-budget.json first."
-    fi ;;
-  esac
-  exit 0
-}
-
+# An absent config turns the guard off (no-op). A present but broken config blocks edits of protected
+# CI files (ci_require_config). Repairing the config itself stays possible: its own edit path below is
+# judged by the budget-change record and does not need a valid old file.
 case "$TOOL" in
   Edit|Write|MultiEdit)
     file=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')
@@ -103,6 +97,7 @@ case "$TOOL" in
     case "$file" in /*) ;; *) file="$CWD/$file" ;; esac
     file=$(realpath -m "$file" 2>/dev/null || printf '%s' "$file")
     if _is_config "$file"; then
+      [ -e "$file" ] || exit 0
       cur=$(cat "$file" 2>/dev/null || echo '{}')
       case "$TOOL" in
         Write) new=$(printf '%s' "$INPUT" | jq -r '.tool_input.content // empty') ;;
@@ -120,6 +115,7 @@ case "$TOOL" in
       _check_config_edit "$file" "$new"
       exit 0
     fi
+    case "$file" in */.github/*) ci_require_config ;; esac
     _check_protected_path "$file"
     exit 0
     ;;
@@ -127,6 +123,7 @@ case "$TOOL" in
     CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty')
     [ -n "$CMD" ] || exit 0
     case "$CMD" in *.github*|*ci-budget*) ;; *) exit 0 ;; esac
+    [ -e "$(ci_config_path)" ] || exit 0
     if [ ! -r "$HOOK_DIR/_lib-detect-bash-write.sh" ]; then
       case "$CMD" in *ci-budget.json*) ci_block p2 "the write detector is missing and the command names the CI guard config." "" ;; esac
       exit 0
@@ -134,7 +131,7 @@ case "$TOOL" in
     # shellcheck source=/dev/null
     . "$HOOK_DIR/_lib-detect-bash-write.sh" || exit 2
     bash_command_appears_to_write "$CMD" || exit 0
-    if declare -F bash_command_is_deletion_only >/dev/null 2>&1 && bash_command_is_deletion_only "$CMD"; then :; fi
+    ci_require_config
     targets=$(bash_extract_write_targets "$CMD" 2>/dev/null) || targets=""
     found=0
     while IFS= read -r t; do

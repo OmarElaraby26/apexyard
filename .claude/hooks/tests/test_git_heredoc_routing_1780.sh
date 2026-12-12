@@ -152,7 +152,7 @@ def make_dispatch_tree(src_hooks, label, stub_gates=False):
         "require-migration-ticket.sh", "require-active-ticket.sh",
         "warn-review-marker-write.sh", "warn-isolated-build-risk.sh",
         "block-reviewer-repo-mutation.sh", "block-reviewer-ci-wait.sh",
-        "block-forged-menu-approval.sh", "block-git-add-all.sh",
+        "block-forged-menu-approval.sh", "block-ci-policy-edits.sh", "require-ci-approval.sh", "require-draft-pr.sh", "block-unreviewed-ready.sh", "block-ci-budget.sh", "limit-pr-pushes.sh", "block-merge-on-class-gate.sh", "block-git-add-all.sh",
         "suggest-ticket-template.sh", "validate-issue-structure.sh",
         "block-private-refs-in-public-repos.sh", "validate-pr-create.sh",
         "require-agdr-for-arch-pr.sh", "nudge-control-adversarial-test.sh",

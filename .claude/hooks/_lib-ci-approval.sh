@@ -35,6 +35,20 @@ ci_cfg() {
   jq -r "$1 // empty" "$f" 2>/dev/null
 }
 
+# ci_require_config : the guard config decides whether a hook applies at all.
+#   absent                       -> the hook is a no-op (exit 0): an adopter without the config is not guarded
+#   present but not a JSON object -> block: a guard with a broken config must not silently stop guarding
+#   valid                        -> return, the hook goes on
+ci_require_config() {
+  local f
+  f=$(ci_config_path)
+  [ -e "$f" ] || exit 0
+  if [ ! -r "$f" ] || ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+    ci_block config "the CI guard config .claude/ci-budget.json exists but cannot be read as a JSON object." "Fix the file. A guard whose config is broken fails closed. Removing the file turns the guards off."
+  fi
+  return 0
+}
+
 ci_cfg_has() { # <jq filter> : true when the value exists and is not null/false
   local f
   f=$(ci_config_path)

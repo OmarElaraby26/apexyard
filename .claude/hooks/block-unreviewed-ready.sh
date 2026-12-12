@@ -9,6 +9,8 @@
 # ready-without-rex record bound to PR and head SHA. Config: enforce.ready_requires_rex.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
+[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
@@ -31,7 +33,7 @@ while IFS='|' read -r kind r n; do
 done < <(ci_events "$CMD" "$CWD")
 [ -n "$repo" ] || exit 0
 
-[ -r "$(ci_config_path)" ] || ci_block e2 "cannot read the CI guard config (.claude/ci-budget.json)." "A guard that cannot read its config fails closed."
+ci_require_config
 [ "$(ci_cfg '.enforce.ready_requires_rex')" = true ] || exit 0
 if [ "$repo" != "?" ] && ! ci_repo_managed "$repo"; then exit 0; fi
 [ "$repo" != "?" ] || ci_block e2 "cannot tell which repository this ready call targets." "Pass --repo <owner/repo> so the Rex marker can be matched."

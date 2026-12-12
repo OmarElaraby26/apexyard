@@ -67,6 +67,7 @@ ci_segments() {
 ci_words() {
   local seg="$1" w started=0
   while IFS= read -r w; do
+    [ -n "$w" ] || continue
     if [ "$started" = 0 ]; then
       case "$w" in
         [A-Za-z_]*=*|env|command|time|nice|nohup|exec|builtin) continue ;;
@@ -74,7 +75,7 @@ ci_words() {
       started=1
     fi
     printf '%s\n' "$w"
-  done < <(printf '%s' "$seg" | awk '
+  done <<<"$(printf '%s' "$seg" | awk '
     BEGIN { q = ""; w = ""; inw = 0; quoted = 0 }
     {
       n = length($0)
@@ -91,7 +92,7 @@ ci_words() {
       if (q != "") w = w " "
     }
     END { if (inw) print (quoted ? "@Q@" : "") w }
-  ')
+  ')"
 }
 
 _ci_unq() { printf '%s' "${1#@Q@}"; }
@@ -252,7 +253,7 @@ ci_events() {
   while IFS= read -r seg; do
     [ -n "$seg" ] || continue
     words=()
-    while IFS= read -r w; do words+=("$w"); done < <(ci_words "$seg")
+    while IFS= read -r w; do [ -n "$w" ] && words+=("$w"); done <<<"$(ci_words "$seg")"
     [ "${#words[@]}" -gt 0 ] || continue
     first=$(_ci_unq "${words[0]}")
     first=${first##*/}
@@ -260,7 +261,7 @@ ci_events() {
       git) _ci_emit_push "$cwd" "${words[@]}" ;;
       gh) _ci_emit_gh "$cwd" "$seg" "${words[@]}" ;;
     esac
-  done < <(ci_segments "$cmd")
+  done <<<"$(ci_segments "$cmd")"
 }
 
 # ci_glob_match <glob> <string> : '*' matches any characters (a branch glob such as ci/*).

@@ -1,7 +1,13 @@
 #!/bin/bash
 # Tests for the CI approval records, the recorder, the command reader and E1, E2, E4 (#529).
 set -u
+# Isolate from the live Claude Code session pin and cache.
+# shellcheck source=_test-session-isolation.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/_test-session-isolation.sh"
+# shellcheck source=_lib-ci-guard-test.sh
 . "$(dirname "$0")/_lib-ci-guard-test.sh"
+# RC and ERR carry each case result to expect() in the helper.
+export RC=0 ERR=""
 make_ci_sandbox
 trap drop_ci_sandbox EXIT
 L="$SB/.claude/hooks"
@@ -9,8 +15,7 @@ L="$SB/.claude/hooks"
 # ---- records: write, find, reserve ---------------------------------------------------------
 . "$L/_lib-ci-approval.sh"
 grant rerun "$REPO" 111
-f=$(ci_approval_find rerun "$REPO" 111) && ok=1 || ok=0
-RC=$((1 - ok)); ERR=""; expect "a valid record is found" 0
+ci_approval_find rerun "$REPO" 111 >/dev/null; RC=$?; ERR=""; expect "a valid record is found" 0
 ci_approval_find rerun "$REPO" 222 >/dev/null; RC=$?; ERR=""; expect "wrong scope is not found" 1
 ci_approval_find dispatch "$REPO" 111 >/dev/null; RC=$?; ERR=""; expect "wrong action is not found" 1
 ci_approval_find rerun other/repo 111 >/dev/null; RC=$?; ERR=""; expect "wrong repo is not found" 1
@@ -112,7 +117,7 @@ run require-ci-approval.sh "$(bash_json "git push origin HEAD:refs/heads/ci/prob
 grant push-throwaway "$REPO" ci/other
 run require-ci-approval.sh "$(bash_json "git push origin HEAD:refs/heads/ci/probe")"; expect "E4 blocks a record for another branch" 2
 mv "$SB/.claude/ci-budget.json" "$SB/cfg.bak"
-run require-ci-approval.sh "$(bash_json "gh run rerun 9 --repo $REPO")"; expect "E4 fails closed when the config is missing" 2 "cannot read the CI guard config"
+run require-ci-approval.sh "$(bash_json "gh run rerun 9 --repo $REPO")"; expect "E4 is a no-op when the config is absent (test_ci_config_presence.sh covers a malformed one)" 0
 mv "$SB/cfg.bak" "$SB/.claude/ci-budget.json"
 
 # ---- E1: draft PRs ------------------------------------------------------------------------

@@ -2,7 +2,13 @@
 # Tests for the class gate library, P3 (block-merge-on-class-gate.sh), R1 (require-green-fast-tier.sh)
 # and E3 (limit-pr-pushes.sh and limit-pr-pushes-post.sh) (#529).
 set -u
+# Isolate from the live Claude Code session pin and cache.
+# shellcheck source=_test-session-isolation.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/_test-session-isolation.sh"
+# shellcheck source=_lib-ci-guard-test.sh
 . "$(dirname "$0")/_lib-ci-guard-test.sh"
+# RC and ERR carry each case result to expect() in the helper.
+export RC=0 ERR=""
 make_ci_sandbox
 trap drop_ci_sandbox EXIT
 L="$SB/.claude/hooks"
@@ -100,7 +106,7 @@ default_scn; scenario
 run block-merge-on-class-gate.sh "$(bash_json "gh pr merge $PR --repo other/repo --squash")"; expect "P3 ignores an unmanaged repository" 0 "not a managed repository"
 run block-merge-on-class-gate.sh "$(bash_json "gh pr view $PR --repo $REPO")"; expect "P3 ignores a command that is not a merge" 0
 mv "$SB/.claude/ci-budget.json" "$SB/cfg.bak"
-run block-merge-on-class-gate.sh "$(merge_json)"; expect "P3 fails closed when the config is missing" 2 "cannot read the CI guard config"
+run block-merge-on-class-gate.sh "$(merge_json)"; expect "P3 is a no-op when the config is absent (test_ci_config_presence.sh covers a malformed one)" 0
 mv "$SB/cfg.bak" "$SB/.claude/ci-budget.json"
 
 # a workflow edit needs a human record bound to the head SHA

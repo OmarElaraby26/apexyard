@@ -192,7 +192,9 @@ fi
 
 # Only skills whose INVOCATION IS THE APPROVAL belong here (AgDR-0110).
 # A skill that merely writes a document, reads state, or reports does not.
-LOCK_ALLOWED="approve-merge approve-design approve-architecture"
+# approve-ci-run (#529, AgDR-0106 of the managed repository): the operator's menu selection that it opens IS the
+# approval of one CI exception. The guard hooks tell the operator to run it. No rule tells the agent to.
+LOCK_ALLOWED="approve-merge approve-design approve-architecture approve-ci-run"
 
 UNJUSTIFIED=0
 for f in "$SKILLS"/*/SKILL.md; do

@@ -5,6 +5,8 @@
 # It also ends workflow-change records when a PR merges or a branch is deleted.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+# No config file, no guard: skip at once, before any parsing (cheap on every Bash call).
+[ -e "$HOOK_DIR/../ci-budget.json" ] || exit 0
 INPUT=$(cat)
 command -v jq >/dev/null 2>&1 || exit 0
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
@@ -15,6 +17,7 @@ case "$CMD" in *push*|*merge*) ;; *) exit 0 ;; esac
 . "$HOOK_DIR/_lib-ci-class-gate.sh" || exit 0
 # shellcheck source=/dev/null
 . "$HOOK_DIR/_lib-ci-cmd.sh" || exit 0
+[ -e "$(ci_config_path)" ] || exit 0
 CWD=$(ci_hook_cwd "$INPUT")
 OUT=$(printf '%s' "$INPUT" | jq -r '[.tool_response.stdout // "", .tool_response.stderr // "", (.tool_response | if type == "string" then . else "" end)] | join("\n")' 2>/dev/null)
 STATE="$(ci_ops_root)/.claude/session/ci-push-state.json"
