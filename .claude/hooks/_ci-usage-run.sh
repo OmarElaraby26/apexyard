@@ -1,12 +1,14 @@
 #!/bin/bash
-# _ci_usage_run.sh <run id> <run status> -- weighted CI minutes of ONE workflow run (#529, AgDR-0106).
+# _ci-usage-run.sh <run id> <run status> <run attempt> -- weighted CI minutes of ONE workflow run (#529, AgDR-0106).
 # Helper of _lib-ci-usage.sh, started in parallel by xargs. Environment: CI_REPO, CI_DIR, CI_WEIGHTS
 # (JSON object of runner label to weight), CI_ROUND (true or false).
 #
-# A completed run never changes, so its minutes are cached permanently in $CI_DIR/<id>. A run that is
-# still running is written to $CI_DIR/<id>.live and read again next time. A failed fetch writes nothing.
+# A completed attempt never changes, so its minutes are cached permanently in $CI_DIR/<id>-<attempt>. An
+# attempt that is still running is written to $CI_DIR/<id>-<attempt>.live and read again next time. A failed fetch writes nothing.
 id="$1"
 status="$2"
+attempt="$3"
+case "$attempt" in *[!0-9]*|'') exit 1 ;; esac
 case "$id" in *[!0-9]*|'') exit 1 ;; esac
 : "${CI_REPO:?}" "${CI_DIR:?}" "${CI_WEIGHTS:?}"
 
@@ -27,6 +29,6 @@ minutes=$(printf '%s\n' "$jobs" | awk -F'\t' -v w="$CI_WEIGHTS" -v round="$CI_RO
   END { printf "%.4f", t + 0 }')
 [ -n "$minutes" ] || exit 1
 
-target="$CI_DIR/$id"
-[ "$status" = completed ] || target="$CI_DIR/$id.live"
+target="$CI_DIR/$id-$attempt"
+[ "$status" = completed ] || target="$CI_DIR/$id-$attempt.live"
 printf '%s' "$minutes" >"$target.tmp.$$" && mv "$target.tmp.$$" "$target"

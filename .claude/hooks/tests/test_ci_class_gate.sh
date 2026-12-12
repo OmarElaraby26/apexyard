@@ -220,16 +220,24 @@ rm -rf "$SB/.claude/session/ci-approvals" "$SB/.claude/session/ci-push-state.jso
 BODY="$SB/.claude/session/reviews/bodies/OmarElaraby26__marketplace__${PR}-rex.md"
 verdict() { mkdir -p "$(dirname "$BODY")"; printf '### Verdict\n\n**CHANGES REQUESTED**\n\n---\n📌 Reviewed commit: `%s`\n' "$1" >"$BODY"; }
 push_json() { bash_json "git push origin feat/x"; }
-e3_scn() { default_scn; JOBS="$1"; scenario; route "pr list --repo $REPO --head feat/x" prlist "$PR"; }
+e3_scn() {
+  default_scn; JOBS="$1"; scenario; route "pr list --repo $REPO --head feat/x" prlist "$PR"
+  # the same CI run answers for the second head, so the fast-tier lookup works after a push landed
+  route "actions/runs?head_sha=$SHA2" runs2 "{\"workflow_runs\":[{\"id\":501,\"name\":\"CI\",\"run_number\":3,\"head_sha\":\"$SHA2\"}]}"
+}
+# a push that landed moves the PR head to the other of the two heads
+flip_head() { if [ "$(cat "$SB/gh/head")" = "$SHA1" ]; then printf '%s' "$SHA2" >"$SB/gh/head"; else printf '%s' "$SHA1" >"$SB/gh/head"; fi; }
 e3_scn "$(fast_only success)"
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 allows pushes before any Rex verdict" 0
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 allows a second push before any verdict" 0
 A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 verdict $A
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 allows the first push after a verdict" 0
+flip_head
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 blocks the second push after the same verdict" 2 "one push after the Rex verdict|already had its one push"
 verdict $B
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 allows one push after a new verdict" 0
+flip_head
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 blocks the next one" 2
 e3_scn "$(fast_only success | sed 's/^Typecheck\tsuccess/Typecheck\tfailure/')"
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 allows a fix push when a fast job failed on the head" 0
@@ -243,25 +251,40 @@ run limit-pr-pushes.sh "$(push_json)"; expect "E3 blocks when the fast tier is g
 grant push-extra-round "$REPO" "#$PR"
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 allows a push with a push-extra-round record" 0
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 spends the extra-round record once" 2
-# a failed push gives the round back: the post hook reads the exit status, never the command's output
+# A push that did not land gives the round back. Claude Code runs PostToolUse only after a tool call
+# succeeds, so a push that the local pre-push hook or the remote rejected never reaches a post hook. E3 reads
+# the PR head instead: unchanged since the round was recorded means the push did not land.
 verdict $A; rm -f "$SB/.claude/session/ci-push-state.json"
-post_json() { # <exit code or "none"> <stderr text>
-  jq -n --arg c "git push origin feat/x" --arg d "$SB/work" --arg x "$1" --arg e "$2" \
-    '{tool_name:"Bash", tool_input:{command:$c}, cwd:$d, tool_response:({stdout:"", stderr:$e} + (if $x == "none" then {} else {exit_code: ($x | tonumber)} end))}'
-}
-run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes the round on the first push" 0
-run limit-pr-pushes-post.sh "$(post_json 0 "error: fatal: this text came from the command, not from git")"; expect "the post hook runs" 0
-run limit-pr-pushes.sh "$(push_json)"; expect "E3: error text in the output of a push that worked does not refund the round" 2
-verdict $B
+printf '%s' "$SHA1" >"$SB/gh/head"
+run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes the round on the first push (head $SHA1)" 0
+run limit-pr-pushes.sh "$(push_json)"; expect "E3: the head did not move, so the rejected push gave the round back" 0
+printf '%s' "$SHA2" >"$SB/gh/head"
+run limit-pr-pushes.sh "$(push_json)"; expect "E3: the head moved, so the push landed and the round stays spent" 2
+printf '%s' "$SHA1" >"$SB/gh/head"
+run limit-pr-pushes.sh "$(push_json)"; expect "E3: a head that moved back is still a different head from the one recorded for the settled push" 2
+
+# the head cannot be read: the round stays spent (fail closed)
+verdict $B; rm -f "$SB/.claude/session/ci-push-state.json"
+printf '%s' "$SHA1" >"$SB/gh/head"
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes a new round" 0
-run limit-pr-pushes-post.sh "$(post_json none "error: failed to push some refs")"; expect "the post hook runs without an exit status" 0
-run limit-pr-pushes.sh "$(push_json)"; expect "E3: no exit status in the payload means no refund" 2
+printf '%s' "not a sha" >"$SB/gh/head"
+run limit-pr-pushes.sh "$(push_json)"; expect "E3: an unreadable head keeps the round spent" 2
+printf '%s' "$SHA1" >"$SB/gh/head"
+
+# the real PostToolUse payload shape (a succeeded Bash call has no exit status) changes no round
 verdict $A; rm -f "$SB/.claude/session/ci-push-state.json"
-run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes the round again" 0
-run limit-pr-pushes-post.sh "$(post_json 1 "")"; expect "the post hook runs on a failed push" 0
-run limit-pr-pushes.sh "$(push_json)"; expect "E3 gives the round back when the exit status is not zero" 0
-run limit-pr-pushes-post.sh "$(post_json 0 "")"
-run limit-pr-pushes.sh "$(push_json)"; expect "E3 keeps the round spent when the push succeeded" 2
+run limit-pr-pushes.sh "$(push_json)"; expect "E3 consumes the round" 0
+run limit-pr-pushes-post.sh "$(jq -n --arg d "$SB/work" '{hook_event_name:"PostToolUse", tool_name:"Bash", tool_input:{command:"git push origin feat/x"}, cwd:$d, tool_response:{stdout:"error: fatal: text printed by the command", stderr:"", interrupted:false, isImage:false, noOutputExpected:false}}')"; expect "the post hook ignores a push" 0
+printf '%s' "$SHA2" >"$SB/gh/head"
+run limit-pr-pushes.sh "$(push_json)"; expect "E3: a push whose output says error: still counts when the head moved" 2
+printf '%s' "$SHA1" >"$SB/gh/head"
+
+# the post hook ends workflow-change records when the PR merges
+route "pr view 5 --repo $REPO --json headRefName" headname "feat/x"
+grant workflow-change "$REPO" feat/x
+ci_approval_find workflow-change "$REPO" feat/x >/dev/null; RC=$?; ERR=""; expect "a workflow-change record exists before the merge" 0
+run limit-pr-pushes-post.sh "$(jq -n --arg d "$SB/work" '{hook_event_name:"PostToolUse", tool_name:"Bash", tool_input:{command:"gh pr merge 5 --repo OmarElaraby26/marketplace --squash"}, cwd:$d, tool_response:{stdout:"", stderr:""}}')"; expect "the post hook runs on a merge" 0
+ci_approval_find workflow-change "$REPO" feat/x >/dev/null; RC=$?; ERR=""; expect "the workflow-change record ends when the PR merges" 1
 run limit-pr-pushes.sh "$(bash_json "git push origin other-branch")"; expect "E3 ignores a branch that has no open PR" 0
 cfg '.enforce.one_push_per_round = false'
 run limit-pr-pushes.sh "$(push_json)"; expect "E3 is off when enforce.one_push_per_round is false" 0
@@ -276,6 +299,7 @@ cfg '.enforce.one_push_per_round = true'
 e3_scn "$(fast_only success)"
 verdict $B
 run limit-pr-pushes.sh "$(bash_json_at "cd $SB/work && git push origin feat/x" "$ELSEWHERE")"; expect "E3: cd <clone> && git push is the first push after a verdict" 0
+flip_head
 run limit-pr-pushes.sh "$(bash_json_at "cd $SB/work && git push origin feat/x" "$ELSEWHERE")"; expect "E3: cd <clone> && git push is gated on the second push" 2
 rm -rf "$ELSEWHERE"
 

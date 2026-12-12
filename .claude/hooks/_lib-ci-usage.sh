@@ -52,27 +52,31 @@ _ci_usage_github_actions() { # <repo> <period start>
   # One time budget for the whole read: the run list and the job fetches share it.
   local t0=$SECONDS left
   list=$(timeout -k 1 "$deadline" gh api --paginate "repos/$repo/actions/runs?created=%3E%3D$start&per_page=100" \
-    --jq '.workflow_runs[] | "\(.id) \(.status)"' 2>/dev/null) || return 1
+    --jq '.workflow_runs[] | "\(.id) \(.status) \(.run_attempt // 1)"' 2>/dev/null) || return 1
   [ -n "$list" ] || { printf '0'; return 0; }
 
   # Runs with no cached result, and runs that are not completed (their minutes can still grow).
-  local todo=""
-  while read -r id st; do
+  # A re-run keeps its run id and raises run_attempt, so a result is keyed by id and attempt. The jobs of a
+  # run are fetched with filter=all, which returns every attempt, so the newest attempt's file counts them all.
+  local todo="" att
+  while read -r id st att; do
     [ -n "$id" ] || continue
-    if [ "$st" != completed ] || [ ! -f "$dir/$id" ]; then todo="$todo$id $st"$'\n'; fi
+    att=${att:-1}
+    if [ "$st" != completed ] || [ ! -f "$dir/$id-$att" ]; then todo="$todo$id $st $att"$'\n'; fi
   done <<<"$list"
   left=$((deadline - (SECONDS - t0)))
   [ "$left" -ge 1 ] || left=1
   if [ -n "$todo" ]; then
     printf '%s' "$todo" | CI_REPO="$repo" CI_DIR="$dir" CI_WEIGHTS="$weights" CI_ROUND="$rounding" \
-      timeout -k 1 "$left" xargs -P "$parallel" -n 2 bash "$_CI_US_DIR/_ci-usage-run.sh" >/dev/null 2>&1
+      timeout -k 1 "$left" xargs -P "$parallel" -n 3 bash "$_CI_US_DIR/_ci-usage-run.sh" >/dev/null 2>&1
   fi
 
   total=0
-  while read -r id st; do
+  while read -r id st att; do
     [ -n "$id" ] || continue
-    if [ -f "$dir/$id" ]; then line=$(cat "$dir/$id")
-    elif [ -f "$dir/$id.live" ]; then line=$(cat "$dir/$id.live")
+    att=${att:-1}
+    if [ "$st" = completed ] && [ -f "$dir/$id-$att" ]; then line=$(cat "$dir/$id-$att")
+    elif [ -f "$dir/$id-$att.live" ]; then line=$(cat "$dir/$id-$att.live")
     else missing=$((missing + 1)); continue; fi
     total=$(awk -v a="$total" -v b="$line" 'BEGIN { printf "%.4f", a + b }')
   done <<<"$list"

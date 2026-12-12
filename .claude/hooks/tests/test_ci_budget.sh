@@ -14,7 +14,7 @@ L="$SB/.claude/hooks"
 START=$(date -u +%Y-%m-01T00:00:00Z)
 
 # Two runs. Each has a 61 s job (2 billed minutes), a 30 s job (1) and a self-hosted job (not counted): 3 minutes a run.
-route "actions/runs?created=" runs.txt $'101 completed\n102 completed\n'
+route "actions/runs?created=" runs.txt $'101 completed 1\n102 completed 1\n'
 route "actions/runs/101/jobs" jobs.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
 route "actions/runs/102/jobs" jobs2.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
 
@@ -56,6 +56,33 @@ rm -f "$cache"
 out=$(usage)
 case "$out" in "1500 rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "the manual source reads the file" 0
 cfg '.usage_source = "github-actions"'
+
+# ---- a re-run keeps its run id: the new attempt's jobs are counted -------------------------------------
+# Run 101 is cached as completed (attempt 1). It is re-run: still running as attempt 2, then completed with
+# more jobs. The total must grow, never stay at the cached value.
+: >"$SB/gh/routes"
+route "actions/runs?created=" runsA $'101 completed 1\n'
+route "actions/runs/101/jobs" jobsA $'61\tubuntu-latest\n'
+rm -f "$cache"; rm -rf "$SB/.claude/session/ci-usage-runs"
+out=$(usage); case "$out" in "2.0000 rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "re-run: attempt 1 counts 2 minutes" 0
+: >"$SB/gh/routes"
+route "actions/runs?created=" runsB $'101 in_progress 2\n'
+route "actions/runs/101/jobs" jobsB $'61\tubuntu-latest\n61\tubuntu-latest\n'
+rm -f "$cache"
+out=$(usage); case "$out" in "4.0000 rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "re-run: the running attempt 2 is counted at once (4 minutes)" 0
+: >"$SB/gh/routes"
+route "actions/runs?created=" runsC $'101 completed 2\n'
+route "actions/runs/101/jobs" jobsC $'61\tubuntu-latest\n61\tubuntu-latest\n61\tubuntu-latest\n'
+rm -f "$cache"
+out=$(usage); case "$out" in "6.0000 rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "re-run: the completed attempt 2 is fetched, not read from the attempt 1 cache (6 minutes)" 0
+before=$(grep -c 'runs/101/jobs' "$SB/gh/calls.log")
+rm -f "$cache"; usage >/dev/null
+[ "$(grep -c 'runs/101/jobs' "$SB/gh/calls.log")" = "$before" ]; RC=$?; ERR="jobs calls before $before"; expect "a completed attempt is never fetched again" 0
+: >"$SB/gh/routes"
+route "actions/runs?created=" runs.txt $'101 completed 1\n102 completed 1\n'
+route "actions/runs/101/jobs" jobs.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
+route "actions/runs/102/jobs" jobs2.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
+rm -f "$cache"; rm -rf "$SB/.claude/session/ci-usage-runs"
 
 # ---- the guard ------------------------------------------------------------------------------
 set_usage() { # <minutes> : seed a fresh cache

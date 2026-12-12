@@ -55,6 +55,18 @@ run_case "a double-quoted message that mentions core.hooksPath" 0 'git commit -m
 run_case "a grep for HUSKY=0 in the log" 0 "git log --grep='HUSKY=0'"
 run_case "setting core.hooksPath after a quoted read" 2 "git config --get core.hooksPath && git config core.hooksPath /tmp/x"
 run_case "HUSKY=0 outside the quotes still blocks" 2 "HUSKY=0 git commit -m 'x'"
+# A10: a hook skip inside a nested shell is a command, not quoted data.
+run_case "HUSKY=0 inside sh -c" 2 "sh -c 'HUSKY=0 git push origin feat/x'"
+run_case "HUSKY=0 inside bash -c with double quotes" 2 'bash -c "HUSKY=0 git push origin feat/x"'
+run_case "HUSKY=0 inside bash -lc" 2 "bash -lc 'export HUSKY=0; git push origin feat/x'"
+run_case "core.hooksPath override inside sh -c" 2 "sh -c 'git -c core.hooksPath=/dev/null push origin feat/x'"
+run_case "git config core.hooksPath inside bash -c" 2 "bash -c 'git config core.hooksPath /tmp/none'"
+run_case "--no-verify inside bash -c" 2 "bash -c 'git commit --no-verify -m fix'"
+run_case "--no-verify inside sh -c with a chain" 2 "sh -c 'echo ok && git push --no-verify origin feat/x'"
+run_case "HUSKY=0 inside eval" 2 "eval 'HUSKY=0 git push origin feat/x'"
+run_case "a nested shell that only reads the setting" 0 "bash -c 'git config --get core.hooksPath'"
+run_case "a nested shell that runs a plain push" 0 "bash -c 'git push origin feat/x'"
+run_case "a nested shell whose commit message mentions HUSKY=0" 0 "bash -c \"git commit -m 'about HUSKY=0'\""
 
 echo "Privilege escalation guard tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

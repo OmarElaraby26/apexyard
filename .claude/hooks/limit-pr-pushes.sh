@@ -12,8 +12,9 @@
 #                                          failure (allow, round not consumed), or a push-extra-round
 #                                          record for #PR exists
 #
-# cancelled is not failure, so a self-issued run cancel gives no extra push. limit-pr-pushes-post.sh
-# gives the round back when the push fails. Config: enforce.one_push_per_round.
+# cancelled is not failure, so a self-issued run cancel gives no extra push. A push that did not land
+# (rejected by the local pre-push hook or by the remote) gives the round back: the next call sees that the
+# PR head did not move since the round was recorded. Config: enforce.one_push_per_round.
 
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
 # No config file, no guard: skip at once, before any parsing (cheap on every Bash call). A config that git
@@ -57,17 +58,37 @@ for ev in "${events[@]}"; do
   vsha=$(grep -F "Reviewed commit" "$body" | grep -oE '[0-9a-f]{40}' | head -1)
   [[ "$vsha" =~ ^[0-9a-f]{40}$ ]] || continue
   key="$repo#$pr"
+  head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null) || head=""
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || head=""
   consumed=$(jq -r --arg k "$key" '.[$k].consumed_verdict_sha // empty' "$STATE" 2>/dev/null)
+
+  # A round recorded by an earlier push of this PR is settled by what the forge shows now, never by an exit
+  # code: Claude Code runs PostToolUse only after a tool call succeeds and PostToolUseFailure after it fails
+  # (https://code.claude.com/docs/en/hooks), so a push that the local pre-push hook or the remote rejected
+  # would never reach a PostToolUse hook. If the PR head is still the head that was seen before that push,
+  # the push did not land and the round comes back. If the head moved, the push landed and the round stays spent.
+  if [ "$(jq -r --arg k "$key" '.[$k].pending // false' "$STATE" 2>/dev/null)" = true ]; then
+    before=$(jq -r --arg k "$key" '.[$k].head_before // empty' "$STATE")
+    if [ -n "$head" ] && [ -n "$before" ]; then
+      if [ "$head" = "$before" ]; then
+        prev=$(jq -r --arg k "$key" '.[$k].previous // empty' "$STATE")
+        jq --arg k "$key" --arg p "$prev" 'if $p == "" then del(.[$k]) else .[$k] = {consumed_verdict_sha: $p} end' "$STATE" >"$STATE.tmp" 2>/dev/null && mv "$STATE.tmp" "$STATE"
+        consumed=$prev
+      else
+        jq --arg k "$key" '.[$k] |= {consumed_verdict_sha: .consumed_verdict_sha}' "$STATE" >"$STATE.tmp" 2>/dev/null && mv "$STATE.tmp" "$STATE"
+      fi
+    fi
+  fi
+
   if [ "$consumed" != "$vsha" ]; then
     mkdir -p "$(dirname "$STATE")" 2>/dev/null
     cur=$(cat "$STATE" 2>/dev/null); [ -n "$cur" ] || cur='{}'
-    printf '%s' "$cur" | jq --arg k "$key" --arg s "$vsha" --arg p "$consumed" \
-      '.[$k] = {consumed_verdict_sha: $s, previous: $p, pending: true}' >"$STATE.tmp" 2>/dev/null && mv "$STATE.tmp" "$STATE"
+    printf '%s' "$cur" | jq --arg k "$key" --arg s "$vsha" --arg p "$consumed" --arg h "$head" \
+      '.[$k] = {consumed_verdict_sha: $s, previous: $p, head_before: $h, pending: true}' >"$STATE.tmp" 2>/dev/null && mv "$STATE.tmp" "$STATE"
     continue
   fi
   # The round is spent. A red fast tier on the head allows a fix push without consuming anything.
-  head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid 2>/dev/null) || head=""
-  if [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+  if [ -n "$head" ]; then
     if ci_fast_tier_state "$repo" "$pr" "$head" | sed 1d | grep -qE '=(failure|timed_out)$'; then continue; fi
   fi
   if ci_approval_reserve push-extra-round "$repo" "#$pr"; then continue; fi
