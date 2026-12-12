@@ -194,6 +194,7 @@ One-line summary per skill; canonical details live in each `.claude/skills/<name
 | `/eval-agents` | Score a review agent (Rex/Hakim/Tariq) against a labeled PR corpus — frozen ground-truth defect sets, approve-precision headline metric, never a prose rubric |
 | `/start-ticket` | Declare an active ticket for this session (required before code edits) |
 | `/approve-merge` | Record per-PR CEO approval and merge (required by merge gate) |
+| `/approve-ci-run` | Human-only: grant one CI usage exception (re-run, dispatch, throwaway push, push over budget, workflow or budget change, review or merge while CI is down) |
 | `/approve-design` | Record per-PR design-review approval for UI PRs (required by design gate) |
 | `/decide` | Make a technical decision and create an Agent Decision Record (AgDR) |
 | `/agdr` | Browse / search / show / stats across the portfolio's AgDR library |

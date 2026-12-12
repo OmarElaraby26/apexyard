@@ -1,0 +1,50 @@
+{
+  "comment": "CI usage guard config (#529, AgDR-0106). Edits need a single-use /approve-ci-run budget-change record. Provider: GitHub-hosted runners on the Free plan: $12 a month / $0.006 per Linux 2-core minute = 2,000 minutes. Source: https://docs.github.com/en/billing/concepts/product-billing/github-actions",
+  "period": "calendar-month-utc",
+  "budget_minutes": 2000,
+  "warn_pct": 80,
+  "block_pct": 90,
+  "round_up_per_job": true,
+  "cache_ttl_seconds": 600,
+  "stale_max_age_seconds": 3600,
+  "repos": ["OmarElaraby26/marketplace"],
+  "usage_source": "github-actions",
+  "runner_weights": { "ubuntu-latest": 1.0, "avrea-ubuntu-latest-2-vcpu": 1.0 },
+  "routine": {
+    "commands": ["git push", "gh pr create", "gh pr ready", "gh pr reopen", "gh pr merge"]
+  },
+  "approval_required": {
+    "throwaway_branch_globs": ["ci/*"]
+  },
+  "approvals": {
+    "default_expiry_hours": 4,
+    "actions": {
+      "push-throwaway": { "single_use": true },
+      "rerun": { "single_use": true },
+      "dispatch": { "single_use": true },
+      "push-over-budget": { "single_use": true },
+      "push-extra-round": { "single_use": true },
+      "ready-without-rex": { "single_use": true },
+      "create-non-draft": { "single_use": true },
+      "policy-job-change": { "single_use": true },
+      "review-without-ci": { "single_use": true },
+      "merge-without-ci": { "single_use": true },
+      "budget-change": { "single_use": true },
+      "workflow-change": { "single_use": false, "ends_on": "pr-merge-or-branch-delete" }
+    }
+  },
+  "enforce": {
+    "draft_pr": true,
+    "ready_requires_rex": true,
+    "one_push_per_round": true
+  },
+  "review_gate": { "agents": ["code-reviewer"] },
+  "ci_class_gate": {
+    "policy_path": ".github/ci-policy.json",
+    "workflow_name": "CI"
+  },
+  "sources": {
+    "github-actions": {},
+    "manual": { "file": ".claude/session/ci-usage.txt" }
+  }
+}

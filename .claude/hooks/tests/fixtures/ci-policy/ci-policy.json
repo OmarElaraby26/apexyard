@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "comment": "CI policy as data (#529, AgDR-0106). Read by .github/scripts/ci-classify.sh, by the policy test in .github/scripts/policy, and by the ApexYard merge and review gates (from the base branch, as data only). Glob subset: '*' matches within one path segment, '**' matches any depth, everything else is literal. A path that matches no class glob is full. docs-only.not_globs lists Markdown files that unit tests read: they match a docs-only glob but classify as full. The policy test fails when a test names a Markdown file that is docs-only and not listed.",
+  "workflow": "CI",
+  "jobs": {
+    "changes": "Classify changes",
+    "ci-policy": "CI policy test",
+    "ci-ok": "CI summary",
+    "lint": "Lint",
+    "typecheck": "Typecheck",
+    "test": "Unit tests",
+    "build-backend": "Backend build",
+    "test-storefront": "Storefront unit tests",
+    "build-storefront": "Storefront build",
+    "build-panels": "Panel build",
+    "audit": "Dependency audit",
+    "migrate": "Migration smoke test",
+    "integration-modules": "Integration tests (module CAS money-safety)",
+    "integration-workflows": "Integration tests (workflow orchestration contract)",
+    "integration-http": "Integration tests (OpenAPI contract)",
+    "boot-smoke": "Built server boot smoke"
+  },
+  "always_jobs": ["changes", "ci-policy", "ci-ok"],
+  "classes": {
+    "docs-only": {
+      "globs": [
+        "**/*.md",
+        "docs/**",
+        "apps/backend/docs/**",
+        ".github/pull_request_template.md",
+        ".github/CODEOWNERS"
+      ],
+      "not_globs": [
+        "apps/backend/docs/api/mobile-integration.md",
+        "apps/backend/docs/agdr/AgDR-0104-migration-bilingual-names.md",
+        "docs/deployment/production.md",
+        "docs/dependency-overrides.md"
+      ],
+      "jobs": ["lint"]
+    },
+    "manifest": {
+      "globs": ["package.json", "pnpm-lock.yaml", "**/package.json"],
+      "jobs": ["audit"]
+    },
+    "full": {
+      "jobs": [
+        "lint",
+        "typecheck",
+        "test",
+        "build-backend",
+        "test-storefront",
+        "build-storefront",
+        "build-panels",
+        "migrate",
+        "integration-modules",
+        "integration-workflows",
+        "integration-http",
+        "boot-smoke"
+      ]
+    }
+  },
+  "tiers": {
+    "fast": [
+      "lint",
+      "typecheck",
+      "test",
+      "build-backend",
+      "test-storefront",
+      "build-storefront",
+      "build-panels"
+    ],
+    "heavy": [
+      "migrate",
+      "integration-modules",
+      "integration-workflows",
+      "integration-http",
+      "boot-smoke"
+    ]
+  },
+  "draft_condition": "github.event_name != 'pull_request' || github.event.pull_request.draft == false",
+  "max_mutation_timeout": 60,
+  "ci_ok_needs": ["changes", "ci-policy"],
+  "protected_files": [
+    ".github/workflows/**",
+    ".github/actions/**",
+    ".github/ci-policy.json",
+    ".github/ci-policy.cases.json",
+    ".github/scripts/ci-classify.sh",
+    ".github/scripts/policy/**"
+  ]
+}

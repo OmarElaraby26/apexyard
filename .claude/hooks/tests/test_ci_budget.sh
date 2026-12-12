@@ -1,0 +1,98 @@
+#!/bin/bash
+# Tests for the usage reading and the budget guard block-ci-budget.sh (#529).
+set -u
+. "$(dirname "$0")/_lib-ci-guard-test.sh"
+make_ci_sandbox
+trap drop_ci_sandbox EXIT
+L="$SB/.claude/hooks"
+START=$(date -u +%Y-%m-01T00:00:00Z)
+
+# Two runs. Each has a 61 s job (2 billed minutes), a 30 s job (1) and a self-hosted job (not counted): 3 minutes a run.
+route "actions/runs?created=" runs.txt $'101\n102\n'
+route "actions/runs/101/jobs" jobs.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
+route "actions/runs/102/jobs" jobs2.txt $'61\tubuntu-latest\n30\tubuntu-latest\n600\tself-hosted\n'
+
+usage() { ( . "$L/_lib-ci-usage.sh"; ci_usage_minutes "$REPO"; echo " rc=$? note=${CI_USAGE_NOTE:-}" ) 2>&1; }
+cache="$SB/.claude/session/ci-budget-cache.json"
+
+out=$(usage)
+case "$out" in "6.0000 rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "usage rounds each job up and counts only weighted runners (6 minutes)" 0
+[ -f "$cache" ]; RC=$?; ERR=""; expect "the reading is cached" 0
+calls=$(wc -l <"$SB/gh/calls.log")
+usage >/dev/null
+[ "$(wc -l <"$SB/gh/calls.log")" = "$calls" ]; RC=$?; ERR=""; expect "a fresh cache makes no API call" 0
+
+cfg '.round_up_per_job = false'
+rm -f "$cache"
+out=$(usage)
+case "$out" in "3.03"*" rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "without round-up the minutes are exact (about 3.03)" 0
+cfg '.round_up_per_job = true'
+
+cfg '.runner_weights = {"ubuntu-latest": 2.0}'
+rm -f "$cache"
+out=$(usage)
+case "$out" in "12.0000 rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "a runner weight multiplies the minutes" 0
+cfg '.runner_weights = {"ubuntu-latest": 1.0}'
+
+# source failure: stale cache is used, then no reading
+jq --argjson at "$(( $(date -u +%s) - 1000 ))" --arg s "$START" '.at = $at | .period_start = $s' "$cache" >"$cache.t" && mv "$cache.t" "$cache"
+: >"$SB/gh/routes"; route "actions/runs?created=" runs.fail $'boom'
+out=$(usage)
+case "$out" in *"rc=0 note=the usage source failed, using a reading "*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "a failed source falls back to a cache younger than stale_max_age" 0
+jq --argjson at "$(( $(date -u +%s) - 99999 ))" '.at = $at' "$cache" >"$cache.t" && mv "$cache.t" "$cache"
+out=$(usage)
+case "$out" in *"rc=1"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "a failed source with an old cache is unknown" 0
+
+# manual source
+cfg '.usage_source = "manual"'
+printf '1500\n' >"$SB/.claude/session/ci-usage.txt"
+rm -f "$cache"
+out=$(usage)
+case "$out" in "1500 rc=0"*) RC=0 ;; *) RC=1 ;; esac; ERR="$out"; expect "the manual source reads the file" 0
+cfg '.usage_source = "github-actions"'
+
+# ---- the guard ------------------------------------------------------------------------------
+set_usage() { # <minutes> : seed a fresh cache
+  jq -n --arg r "$REPO" --arg s "$START" --argjson at "$(date -u +%s)" --argjson m "$1" '{repo:$r, period_start:$s, at:$at, minutes:$m, source:"x"}' >"$cache"
+}
+push="git push origin feat/x"
+set_usage 100; run block-ci-budget.sh "$(bash_json "$push")"; expect "a push under warn_pct passes silently" 0
+[ -z "$ERR" ]; RC=$?; ERR="$ERR"; expect "no warning under warn_pct" 0
+set_usage 1600; run block-ci-budget.sh "$(bash_json "$push")"; expect "a push at warn_pct passes with a warning" 0 "80% warning line|warning line"
+set_usage 1799; run block-ci-budget.sh "$(bash_json "$push")"; expect "a push just under block_pct passes" 0
+set_usage 1800; run block-ci-budget.sh "$(bash_json "$push")"; expect "a push at block_pct is blocked" 2 "90% block line"
+set_usage 1800; run block-ci-budget.sh "$(bash_json "gh pr create --repo $REPO --draft --title x --body b")"; expect "a PR create at block_pct is blocked" 2
+set_usage 1800; run block-ci-budget.sh "$(bash_json "gh pr ready 5 --repo $REPO")"; expect "a PR ready at block_pct is blocked" 2
+set_usage 1800; run block-ci-budget.sh "$(bash_json "gh pr reopen 5 --repo $REPO")"; expect "a PR reopen at block_pct is blocked" 2
+set_usage 1800; run block-ci-budget.sh "$(bash_json "gh pr merge 5 --repo $REPO --squash")"; expect "a merge at block_pct is blocked" 2
+set_usage 1800; run block-ci-budget.sh "$(bash_json "git push origin HEAD:refs/heads/ci/probe")"; expect "the budget guard leaves throwaway pushes to E4" 0
+set_usage 1800; run block-ci-budget.sh "$(bash_json "gh run rerun 9 --repo $REPO")"; expect "the budget guard leaves reruns to E4" 0
+set_usage 1800; run block-ci-budget.sh "$(bash_json "gh pr merge 5 --repo other/repo")"; expect "an unmanaged repository is ignored" 0
+set_usage 1800; run block-ci-budget.sh "$(bash_json "echo 'git push origin feat/x'")"; expect "quoted prose is ignored" 0
+grant push-over-budget "$REPO" feat/x
+set_usage 1800; run block-ci-budget.sh "$(bash_json "$push")"; expect "a push-over-budget record lets one push through" 0 "Spending an approved"
+set_usage 1800; run block-ci-budget.sh "$(bash_json "$push")"; expect "the record is single-use" 2
+grant push-over-budget "$REPO" "#5"
+set_usage 1800; run block-ci-budget.sh "$(bash_json "gh pr merge 5 --repo $REPO")"; expect "a record bound to the PR lets the merge through" 0
+set_usage 2500; run block-ci-budget.sh "$(bash_json "$push")"; expect "over 100% is blocked too" 2
+
+# unknown usage: warn and pass
+rm -f "$cache"; : >"$SB/gh/routes"; route "actions/runs?created=" runs.fail $'boom'
+run block-ci-budget.sh "$(bash_json "$push")"; expect "unknown usage warns and lets routine actions through" 0 "unknown"
+
+# the config is read as data and fails closed when broken
+set_usage 100
+cfg '.budget_minutes = 0'
+run block-ci-budget.sh "$(bash_json "$push")"; expect "an invalid budget fails closed" 2 "invalid budget"
+cfg '.budget_minutes = 2000'
+mv "$SB/.claude/ci-budget.json" "$SB/cfg.bak"
+run block-ci-budget.sh "$(bash_json "$push")"; expect "a missing config fails closed" 2 "cannot read the CI guard config"
+mv "$SB/cfg.bak" "$SB/.claude/ci-budget.json"
+
+# No environment variable is an exception.
+set_usage 1800
+ERR=$(CI_BUDGET_OVERRIDE=1 APEXYARD_CI_OVERRIDE=1 "$L/block-ci-budget.sh" <<<"$(bash_json "$push")" 2>&1 >/dev/null); RC=$?
+expect "no environment variable lifts the block" 2
+run block-ci-budget.sh "$(bash_json "CI_BUDGET_OVERRIDE=1 $push")"; expect "an inline assignment lifts nothing" 2
+
+finish

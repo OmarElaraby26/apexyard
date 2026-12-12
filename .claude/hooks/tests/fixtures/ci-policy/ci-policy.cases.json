@@ -1,0 +1,339 @@
+{
+  "comment": "Shared class cases (#529). The policy test runs ci-classify.sh against them. The ApexYard gate keeps a pinned copy and a parity test.",
+  "cases": [
+    {
+      "name": "root markdown",
+      "files": [
+        "README.md"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    },
+    {
+      "name": "nested markdown",
+      "files": [
+        "deploy/systemd/README.md"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    },
+    {
+      "name": "docs tree",
+      "files": [
+        "docs/development.md",
+        "docs/deployment/runbook.md"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    },
+    {
+      "name": "backend docs tree",
+      "files": [
+        "apps/backend/docs/agdr/AgDR-0001.md"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    },
+    {
+      "name": "pull request template",
+      "files": [
+        ".github/pull_request_template.md"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    },
+    {
+      "name": "codeowners",
+      "files": [
+        ".github/CODEOWNERS"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    },
+    {
+      "name": "backend source",
+      "files": [
+        "apps/backend/src/api/a.ts"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "storefront source",
+      "files": [
+        "apps/storefront/src/app/page.tsx"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "package source",
+      "files": [
+        "packages/core/src/index.ts"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "workflow file",
+      "files": [
+        ".github/workflows/ci.yml"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "policy file",
+      "files": [
+        ".github/ci-policy.json"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "classifier script",
+      "files": [
+        ".github/scripts/ci-classify.sh"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "turbo config",
+      "files": [
+        "turbo.json"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "root manifest",
+      "files": [
+        "package.json"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": true,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "lockfile",
+      "files": [
+        "pnpm-lock.yaml"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": true,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "nested manifest",
+      "files": [
+        "apps/backend/package.json"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": true,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "manifest with docs",
+      "files": [
+        "package.json",
+        "README.md"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": true,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "docs with source",
+      "files": [
+        "README.md",
+        "apps/backend/src/a.ts"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "empty list is full",
+      "files": [],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "non-markdown file under docs is docs-only (the tree test keeps docs free of code)",
+      "files": [
+        "docs/diagram.png"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    },
+    {
+      "name": "rename out of docs (old and new path)",
+      "files": [
+        "docs/a.md",
+        "apps/backend/src/a.ts"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "rename into docs (old and new path)",
+      "files": [
+        "apps/backend/src/a.ts",
+        "docs/a.md"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "md-like name outside docs globs",
+      "files": [
+        "apps/backend/src/readme.mdx"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "directory named like docs",
+      "files": [
+        "apps/storefront/docs-site/index.ts"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "dot in glob is literal",
+      "files": [
+        "apps/backend/package-json"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "doc read by a unit test: mobile integration",
+      "files": [
+        "apps/backend/docs/api/mobile-integration.md"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "doc read by a unit test: AgDR-0104",
+      "files": [
+        "apps/backend/docs/agdr/AgDR-0104-migration-bilingual-names.md"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "doc read by a unit test: production runbook",
+      "files": [
+        "docs/deployment/production.md"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "doc read by a unit test: dependency overrides",
+      "files": [
+        "docs/dependency-overrides.md"
+      ],
+      "expect": {
+        "full": true,
+        "manifest": false,
+        "docs_only": false
+      }
+    },
+    {
+      "name": "other docs next to a test-read doc stay docs-only",
+      "files": [
+        "docs/deployment/other.md",
+        "apps/backend/docs/api/other.md"
+      ],
+      "expect": {
+        "full": false,
+        "manifest": false,
+        "docs_only": true
+      }
+    }
+  ]
+}

@@ -155,7 +155,7 @@ run_cost_guard_hook() {
 }
 
 # Text-match backstop for direct calls to the menu record writers (AgDR-0104).
-if printf '%s' "$COMMAND" | grep -qE 'record-menu-approval|_lib-menu-approval|menu_approval_write_record'; then
+if printf '%s' "$COMMAND" | grep -qE 'record-menu-approval|_lib-menu-approval|menu_approval_write_record|record-ci-approval|_lib-ci-approval|ci_approval_write|ci-approvals/'; then
   echo "BLOCKED: model Bash calls must not invoke menu approval writers." >&2
   exit 2
 fi
@@ -172,6 +172,12 @@ fi
 # APEXYARD_DISPATCH_GATE: Bash|*|block-reviewer-repo-mutation.sh
 # APEXYARD_DISPATCH_GATE: Bash|*|block-reviewer-ci-wait.sh
 # APEXYARD_DISPATCH_GATE: Bash|*|block-forged-menu-approval.sh
+# APEXYARD_DISPATCH_GATE: Bash|*|block-ci-policy-edits.sh
+# APEXYARD_DISPATCH_GATE: Bash|*|require-ci-approval.sh
+# APEXYARD_DISPATCH_GATE: Bash|*|require-draft-pr.sh
+# APEXYARD_DISPATCH_GATE: Bash|*|block-unreviewed-ready.sh
+# APEXYARD_DISPATCH_GATE: Bash|*|block-ci-budget.sh
+# APEXYARD_DISPATCH_GATE: Bash|*|limit-pr-pushes.sh
 # APEXYARD_DISPATCH_GATE: Bash|git add *|block-git-add-all.sh
 # APEXYARD_DISPATCH_GATE: Bash|git push *|block-main-push.sh
 # APEXYARD_DISPATCH_GATE: Bash|git push *|validate-branch-name.sh
@@ -199,23 +205,28 @@ fi
 # APEXYARD_DISPATCH_GATE: Bash|gh api *|block-unreviewed-merge.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh api *|require-design-review-for-ui.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh api *|block-merge-on-red-ci.sh
+# APEXYARD_DISPATCH_GATE: Bash|gh api *|block-merge-on-class-gate.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh api *|require-architecture-review.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh pr merge *|block-private-refs-in-public-repos.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh pr merge *|block-unreviewed-merge.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh pr merge *|require-design-review-for-ui.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh pr merge *|block-merge-on-red-ci.sh
+# APEXYARD_DISPATCH_GATE: Bash|gh pr merge *|block-merge-on-class-gate.sh
 # APEXYARD_DISPATCH_GATE: Bash|gh pr merge *|require-architecture-review.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab mr merge *|block-unreviewed-merge.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab mr merge *|require-design-review-for-ui.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab mr merge *|block-merge-on-red-ci.sh
+# APEXYARD_DISPATCH_GATE: Bash|glab mr merge *|block-merge-on-class-gate.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab mr merge *|require-architecture-review.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab api *|block-unreviewed-merge.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab api *|require-design-review-for-ui.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab api *|block-merge-on-red-ci.sh
+# APEXYARD_DISPATCH_GATE: Bash|glab api *|block-merge-on-class-gate.sh
 # APEXYARD_DISPATCH_GATE: Bash|glab api *|require-architecture-review.sh
 # APEXYARD_DISPATCH_GATE: Bash|tracker_pr_merge *|block-unreviewed-merge.sh
 # APEXYARD_DISPATCH_GATE: Bash|tracker_pr_merge *|require-design-review-for-ui.sh
 # APEXYARD_DISPATCH_GATE: Bash|tracker_pr_merge *|block-merge-on-red-ci.sh
+# APEXYARD_DISPATCH_GATE: Bash|tracker_pr_merge *|block-merge-on-class-gate.sh
 # APEXYARD_DISPATCH_GATE: Bash|tracker_pr_merge *|require-architecture-review.sh
 
 # Hooks without a command predicate are safety checks for every Bash call.
@@ -231,10 +242,19 @@ for script in \
   warn-isolated-build-risk.sh \
   block-reviewer-repo-mutation.sh \
   block-reviewer-ci-wait.sh \
-  block-forged-menu-approval.sh; do
+  block-forged-menu-approval.sh \
+  block-ci-policy-edits.sh \
+  require-ci-approval.sh \
+  require-draft-pr.sh \
+  block-unreviewed-ready.sh \
+  block-ci-budget.sh \
+  limit-pr-pushes.sh; do
   case "$script" in
     # Ticket-first fails closed (me2resh/apexyard#1623).
     block-protected-target-writes.sh|require-active-ticket.sh) run_fail_closed_hook "$script" ;;
+    # The CI policy and guard-config protection fails closed too (#529, AgDR-0106). The other CI
+    # guards (E1 to E4, budget) are cost backstops: a crash warns and the dispatcher carries on.
+    block-ci-policy-edits.sh) run_fail_closed_hook "$script" ;;
     # Menu-record forgery guard fails closed too (AgDR-0234). A crash must
     # not let a Bash write of approval_channel=menu through unchecked.
     block-forged-menu-approval.sh) run_fail_closed_hook "$script" ;;
@@ -415,6 +435,7 @@ run_merge_gates() {
   run_merge_gate_hook block-unreviewed-merge.sh
   run_merge_gate_hook require-design-review-for-ui.sh
   run_merge_gate_hook block-merge-on-red-ci.sh
+  run_merge_gate_hook block-merge-on-class-gate.sh
   run_merge_gate_hook require-architecture-review.sh
   if [ "${_prmeta_have_snapshot:-0}" = 1 ]; then
     recheck_pr_head

@@ -56,6 +56,7 @@ Do not write a process transcript.
 ### CI order and depth
 
 Wait for green CI with a Monitor before spawning Rex. Rex checks CI once and never waits.
+For a repository that has a CI policy file (`.github/ci-policy.json`, #529), the wait and the gate are one function: run a Monitor with an until-loop on `ci_fast_tier_state <owner/repo> <pr> <head sha>` from `.claude/hooks/_lib-ci-class-gate.sh`, and spawn Rex when its first line is `green` (or `noop`). A first line of `not-green` or `error` ends the wait: return the PR to the author with the failing job names. Hook R1 (`require-green-fast-tier.sh`) refuses a Rex spawn on any other state, so the spawn prompt must carry one qualified `owner/repo#N` reference that matches the active-reviewer marker. While CI is down only the operator can lift it, with `/approve-ci-run review-without-ci`.
 Before each spawn or resume, follow `docs/skills/code-review-depth.md`. Run the tier script from the trusted base at the reviewed SHA. Check the full range. Take the stricter result with Rex. Missing evidence means Full. Apply the 300-token hand-back cap and TTL-specific resume window. A fresh Rex reads earlier findings from the posted review ID and commit range. Never use an orchestrator summary as evidence.
 
 ### After a base-branch refresh: run the carry-over check first (me2resh/apexyard#1638)

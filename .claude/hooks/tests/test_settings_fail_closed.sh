@@ -75,15 +75,19 @@ done
 [ "$(entry_field limit-reviewer-writes.sh onFailure)" = block ] \
   || fail "reviewer write-scope guard must set onFailure to block (#1840)"
 
+# #529: the CI policy and guard-config protection fails closed too.
+[ "$(entry_field block-ci-policy-edits.sh onFailure)" = block ] \
+  || fail "CI policy edit guard must set onFailure to block (#529)"
+
 # Only the six named entries may set onFailure.
 others=$(jq -r '[.. | objects | select(has("onFailure")) | .command]
-  | map(select((contains("dispatch-bash.sh") or contains("require-active-ticket.sh") or contains("block-forged-menu-approval.sh") or contains("block-protected-target-writes.sh") or contains("block-hook-disabling-config-change.sh") or contains("limit-reviewer-writes.sh")) | not))
+  | map(select((contains("dispatch-bash.sh") or contains("require-active-ticket.sh") or contains("block-forged-menu-approval.sh") or contains("block-protected-target-writes.sh") or contains("block-hook-disabling-config-change.sh") or contains("limit-reviewer-writes.sh") or contains("block-ci-policy-edits.sh")) | not))
   | length' "$SETTINGS")
 [ "$others" -eq 0 ] || fail "$others hook entries outside the fail-closed gates set onFailure"
 
 # Each fail-closed entry occurs once.
 total=$(jq '[.. | objects | select(has("onFailure"))] | length' "$SETTINGS")
-[ "$total" -eq 6 ] || fail "expected exactly 6 entries with onFailure, found $total"
+[ "$total" -eq 7 ] || fail "expected exactly 7 entries with onFailure, found $total"
 
 # Hooks are on by default: no tracked settings file turns them off.
 for file in "$ROOT/.claude/settings.json" "$ROOT/.claude/settings.local.json"; do

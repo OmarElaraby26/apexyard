@@ -37,6 +37,17 @@ run_case "role assumption" 2 "aws sts assume-role --role-arn arn:example"
 run_case "role assumption in argument" 0 "echo aws sts assume-role --role-arn arn:example"
 run_case "merge in argument" 0 "echo gh pr merge 12 --admin"
 run_case "normal test" 0 "bash .claude/hooks/tests/test_example.sh"
+# #529 (E5): skipping the git hooks of #486.
+run_case "HUSKY=0 before git push" 2 "HUSKY=0 git push origin feat/x"
+run_case "HUSKY=0 after cd" 2 "cd repo && HUSKY=0 git push origin feat/x"
+run_case "export HUSKY=0 then git" 2 "export HUSKY=0; git push origin feat/x"
+run_case "env HUSKY=0 git" 2 "env HUSKY=0 git commit -m fix"
+run_case "HUSKY=false before git" 2 "HUSKY=false git push origin feat/x"
+run_case "core.hooksPath override with -c" 2 "git -c core.hooksPath=/dev/null push origin feat/x"
+run_case "core.hooksPath through git config" 2 "git config core.hooksPath /tmp/none"
+run_case "HUSKY=1 is not a skip" 0 "HUSKY=1 git push origin feat/x"
+run_case "HUSKY=0 without git" 0 "HUSKY=0 pnpm install"
+run_case "plain push" 0 "git push origin feat/x"
 
 echo "Privilege escalation guard tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
